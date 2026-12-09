@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Administração - Backup Manager</title>
+    <link rel="icon"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2306B6D4'%3E%3Cpath d='M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4'/%3E%3C/svg%3E"
+        type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+        }
+    </style>
+</head>
+
+<body class="bg-slate-950 text-gray-100 min-h-screen p-4 md:p-8">
+
+    <!-- Container para notificações (Toasts) -->
+    <div id="toast-container" class="fixed top-5 right-5 z-[100] flex flex-col gap-3 pointer-events-none"></div>
+
+    <div class="max-w-6xl mx-auto glass-card p-8 rounded-2xl fade-in relative z-0">
+        <div class="flex justify-between items-center mb-6 border-b border-slate-700/50 pb-4">
+            <div class="flex items-center gap-3">
+                <div
+                    class="p-2.5 rounded-xl bg-gradient-to-br from-cyan-500/15 to-violet-500/15 border border-cyan-500/20">
+                    <svg class="w-6 h-6 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                            d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z">
+                        </path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
+                </div>
+                <h1 class="text-2xl font-bold">Painel de <span
+                        class="bg-gradient-to-r from-cyan-400 to-violet-400 bg-clip-text text-transparent">Administração</span>
+                </h1>
+            </div>
+            <a href="{{ url_for('main.index') }}"
+                class="flex items-center gap-2 text-sm text-slate-400 hover:text-cyan-400 transition-colors duration-200 cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
+                </svg>
+                Voltar para o Início
+            </a>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        {% for category, message in messages %}
+        <div
+            class="p-3.5 mb-4 rounded-xl text-sm flex items-center gap-2.5 {{ 'bg-red-500/10 text-red-300 border border-red-500/20' if category == 'error' else 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20' }}">
+            {{ message }}
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+            <!-- Criar Usuário -->
+            <div class="md:col-span-1">
+                <h2 class="text-xl font-semibold text-slate-200 mb-4 flex items-center gap-2">
+                    <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z">
+                        </path>
+                    </svg>
+                    Criar Novo Usuário
+                </h2>
+                <form action="{{ url_for('admin.create_user_admin') }}" method="POST"
+                    class="p-6 bg-slate-800/60 rounded-xl border border-slate-700/50 space-y-4">
+                    <div>
+                        <label for="username"
+                            class="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">Nome de
+                            Usuário</label>
+                        <input type="text" name="username" id="username" required
+                            class="input-glow mt-1 block w-full px-3.5 py-2.5 bg-slate-800/80 border border-slate-600/50 rounded-xl text-slate-100 focus:outline-none transition-all">
+                    </div>
+                    <div>
+                        <label for="password"
+                            class="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">Senha</label>
+                        <input type="password" name="password" id="password" required
+                            class="input-glow mt-1 block w-full px-3.5 py-2.5 bg-slate-800/80 border border-slate-600/50 rounded-xl text-slate-100 focus:outline-none transition-all">
+                    </div>
+                    <div>
+                        <label for="role"
+                            class="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">Papel
+                            (Role)</label>
+                        <select name="role" id="role" required
+                            class="input-glow mt-1 block w-full px-3.5 py-2.5 bg-slate-800/80 border border-slate-600/50 rounded-xl text-slate-100 focus:outline-none transition-all cursor-pointer">
+                            {% for role in roles %}
+                            <option value="{{ role.id }}">{{ role.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <button type="submit"
+                        class="bg-emerald-600 hover:bg-emerald-500 w-full py-2.5 px-4 rounded-xl text-white font-semibold text-sm cursor-pointer">Criar
+                        Usuário</button>
+                </form>
+            </div>
+
+            <!-- Listar Usuários -->
+            <div class="md:col-span-2">
+                <h2 class="text-xl font-semibold text-slate-200 mb-4 flex items-center gap-2">
+                    <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z">
+                        </path>
+                    </svg>
+                    Usuários Cadastrados
+                </h2>
+                <div class="bg-slate-800/60 rounded-xl border border-slate-700/50 overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-700/50">
+                        <thead class="bg-slate-900/40">
+                            <tr>
+                                <th
+                                    class="px-5 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                    Usuário</th>
+                                <th
+                                    class="px-5 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                    Papéis</th>
+                                <th
+                                    class="px-5 py-3 text-left text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                    Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-700/30">
+                            {% for user in users %}
+                            <tr>
+                                <td class="px-4 py-2 whitespace-nowrap text-sm">{{ user.username }}</td>
+                                <td class="px-4 py-2 whitespace-nowrap text-sm">
+                                    {{ user.roles.all() | map(attribute='name') | join(', ') }}
+                                </td>
+                                <td class="px-4 py-2 whitespace-nowrap text-sm space-x-4">
+                                    <a href="{{ url_for('admin.edit_user', user_id=user.id) }}"
+                                        class="text-blue-400 hover:underline">Editar</a>
+                                    {% if user.id != current_user.id %}
+                                    <form id="delete-user-form-{{ user.id }}"
+                                        action="{{ url_for('admin.delete_user', user_id=user.id) }}" method="POST"
+                                        class="inline"
+                                        onsubmit="return confirm('Tem certeza que deseja excluir este usuário?');">
+                                        <button type="submit" class="text-red-400 hover:underline">Excluir</button>
+                                    </form>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Configurações do Sistema -->
+        <div class="mt-8 bg-slate-800/60 p-6 rounded-xl border border-slate-700/50">
+            <h2 class="text-xl font-semibold text-slate-200 mb-5 flex items-center gap-2.5">
+                <div class="p-2 rounded-lg bg-cyan-500/10 border border-cyan-500/15">
+                    <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4">
+                        </path>
+                    </svg>
+                </div>
+                Configurações Gerais
+            </h2>
+            <form method="POST" action="{{ url_for('admin.admin_panel') }}" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <label for="flower_url" class="block text-sm font-medium text-gray-300 mb-1">URL do Flower
+                            (Monitoramento)</label>
+                        <input type="text" name="flower_url" id="flower_url" value="{{ flower_url }}"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner"
+                            placeholder="http://localhost:5555">
+                        <p class="text-xs text-gray-400 mt-1">Define o link para o painel de monitoramento de tarefas
+                            (Celery/Redis).</p>
+                    </div>
+                    <div>
+                        <label for="max_concurrency" class="block text-sm font-medium text-gray-300 mb-1">Concorrência Global Fallback</label>
+                        <input type="number" name="max_concurrency" id="max_concurrency" value="{{ max_concurrency or 5 }}"
+                            min="1" max="50"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner">
+                        <p class="text-xs text-gray-400 mt-1">Limite global fallback de tarefas concorrentes.</p>
+                    </div>
+                    <div>
+                        <label for="max_logical_concurrency" class="block text-sm font-medium text-gray-300 mb-1">Concorrência - Dumps Lógicos</label>
+                        <input type="number" name="max_logical_concurrency" id="max_logical_concurrency" value="{{ max_logical_concurrency or 5 }}"
+                            min="1" max="50"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner">
+                        <p class="text-xs text-gray-400 mt-1">Limite simultâneo de Dumps Lógicos (pg_dump, mysqldump, etc.). Padrão: 5.</p>
+                    </div>
+                    <div>
+                        <label for="max_physical_concurrency" class="block text-sm font-medium text-gray-300 mb-1">Concorrência - Backups Físicos</label>
+                        <input type="number" name="max_physical_concurrency" id="max_physical_concurrency" value="{{ max_physical_concurrency or 3 }}"
+                            min="1" max="50"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner">
+                        <p class="text-xs text-gray-400 mt-1">Limite simultâneo de Backups Físicos (pg_basebackup, LVM). Padrão: 3.</p>
+                    </div>
+                    <div>
+                        <label for="max_wal_concurrency" class="block text-sm font-medium text-gray-300 mb-1">Concorrência - Coletas de WAL</label>
+                        <input type="number" name="max_wal_concurrency" id="max_wal_concurrency" value="{{ max_wal_concurrency or 5 }}"
+                            min="1" max="50"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner">
+                        <p class="text-xs text-gray-400 mt-1">Limite simultâneo de Coletas de WAL/Archives. Padrão: 5.</p>
+                    </div>
+                    <div>
+                        <label for="max_restore_concurrency" class="block text-sm font-medium text-gray-300 mb-1">Concorrência - Restores</label>
+                        <input type="number" name="max_restore_concurrency" id="max_restore_concurrency" value="{{ max_restore_concurrency or 3 }}"
+                            min="1" max="50"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner">
+                        <p class="text-xs text-gray-400 mt-1">Limite simultâneo de Operações de Restore. Padrão: 3.</p>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="pg_dump_exclude_tables" class="block text-sm font-medium text-gray-300 mb-1">Tabelas Ignoradas no Dump Lógico (PostgreSQL)</label>
+                        <input type="text" name="pg_dump_exclude_tables" id="pg_dump_exclude_tables" value="{{ pg_dump_exclude_tables or '' }}"
+                            placeholder="ex: plan.trc_tkt_*, *.tmp_*, *.temp_*"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner">
+                        <p class="text-xs text-gray-400 mt-1">Padrões de tabelas separados por vírgula para ignorar via <code>--exclude-table</code> no <code>pg_dump</code> (evita erros por lock exclusivo em tabelas temporárias, staging ou tracking de tickets).</p>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="pg_dump_lock_wait_timeout" class="block text-sm font-medium text-gray-300 mb-1">Tempo Limite de Espera por Lock no Dump Lógico (PostgreSQL)</label>
+                        <input type="text" name="pg_dump_lock_wait_timeout" id="pg_dump_lock_wait_timeout" value="{{ pg_dump_lock_wait_timeout or '600000' }}"
+                            placeholder="ex: 600000 (10 min), 1800000 (30 min) ou 0 para aguardar indefinidamente"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner">
+                        <p class="text-xs text-gray-400 mt-1">Tempo limite que o <code>pg_dump</code> aguarda para obter lock em cada tabela antes de abortar com erro (<code>--lock-wait-timeout</code>). Pode ser informado em milissegundos (ex: <code>600000</code> = 10 min, <code>1800000</code> = 30 min) ou <code>0</code> para desativar o timeout e aguardar até a liberação do lock.</p>
+                    </div>
+                    <div>
+                        <label for="system_timezone" class="block text-sm font-medium text-gray-300 mb-1">Fuso Horário
+                            do Sistema</label>
+                        <select name="system_timezone" id="system_timezone"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner">
+                            <option value="UTC" {% if system_timezone=='UTC' %}selected{% endif %}>UTC (Padrão)</option>
+                            <option value="America/Sao_Paulo" {% if system_timezone=='America/Sao_Paulo' %}selected{%
+                                endif %}>America/Sao_Paulo (Brasília)</option>
+                            <option value="America/New_York" {% if system_timezone=='America/New_York' %}selected{%
+                                endif %}>America/New_York</option>
+                            <option value="America/Los_Angeles" {% if system_timezone=='America/Los_Angeles'
+                                %}selected{% endif %}>America/Los_Angeles</option>
+                            <option value="Europe/London" {% if system_timezone=='Europe/London' %}selected{% endif %}>
+                                Europe/London</option>
+                            <option value="Europe/Paris" {% if system_timezone=='Europe/Paris' %}selected{% endif %}>
+                                Europe/Paris</option>
+                            <option value="Asia/Tokyo" {% if system_timezone=='Asia/Tokyo' %}selected{% endif %}>
+                                Asia/Tokyo</option>
+                            <option value="Asia/Shanghai" {% if system_timezone=='Asia/Shanghai' %}selected{% endif %}>
+                                Asia/Shanghai</option>
+                            <option value="Australia/Sydney" {% if system_timezone=='Australia/Sydney' %}selected{%
+                                endif %}>Australia/Sydney</option>
+                        </select>
+                        <p class="text-xs text-gray-400 mt-1">Ajusta o horário exibido no Dashboard e logs. Requer
+                            reinício para sincronizar containers.</p>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="external_url" class="block text-sm font-medium text-gray-300 mb-1">URL Externa Base
+                            (Para Agentes/Links)</label>
+                        <input type="text" name="external_url" id="external_url" value="{{ external_url }}"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm"
+                            placeholder="http://seu-ip:5000">
+                        <p class="text-xs text-gray-400 mt-1">Defina se o sistema estiver atrás de proxy ou Docker.
+                            Usado para gerar comandos de instalação do agente.</p>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="local_backup_path" class="block text-sm font-medium text-gray-300 mb-1">Caminho
+                            Local de Backup (Volume)</label>
+                        <input type="text" name="local_backup_path" id="local_backup_path"
+                            value="{{ local_backup_path }}"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm">
+                        <p class="text-xs text-gray-400 mt-1">Caminho absoluto dentro do container onde os backups serão
+                            salvos (ex: /app/backups).</p>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="api_key" class="block text-sm font-medium text-gray-300 mb-1">Chave de API
+                            (Integrações)</label>
+                        <input type="password" name="api_key" id="api_key" value="{{ api_key }}"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm"
+                            placeholder="Deixe em branco para não alterar">
+                        <p class="text-xs text-gray-400 mt-1">Chave secreta para autenticar requisições de API (ex:
+                            Zabbix).</p>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="teams_webhook_url" class="block text-sm font-medium text-gray-300 mb-1">Microsoft
+                            Teams Webhook URL</label>
+                        <input type="password" name="teams_webhook_url" id="teams_webhook_url"
+                            value="{{ teams_webhook_url }}"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm">
+                        <p class="text-xs text-gray-400 mt-1">URL para enviar notificações de status de backup para um
+                            canal do Teams.</p>
+                    </div>
+                    
+                    <!-- Configuração SMTP (E-mails) -->
+                    <div class="md:col-span-2 border-t border-gray-600 pt-4 mt-2">
+                        <h4 class="text-sm font-medium text-gray-300 mb-3 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                            Notificações por E-mail (SMTP)
+                        </h4>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <label for="smtp_server" class="block text-sm font-medium text-gray-300 mb-1">Servidor SMTP</label>
+                                <input type="text" name="smtp_server" id="smtp_server" value="{{ smtp_server }}" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm" placeholder="smtp.gmail.com">
+                            </div>
+                            <div>
+                                <label for="smtp_port" class="block text-sm font-medium text-gray-300 mb-1">Porta SMTP</label>
+                                <input type="number" name="smtp_port" id="smtp_port" value="{{ smtp_port }}" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm" placeholder="587">
+                            </div>
+                            <div>
+                                <label for="smtp_user" class="block text-sm font-medium text-gray-300 mb-1">Usuário SMTP</label>
+                                <input type="text" name="smtp_user" id="smtp_user" value="{{ smtp_user }}" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm">
+                            </div>
+                            <div>
+                                <label for="smtp_password" class="block text-sm font-medium text-gray-300 mb-1">Senha SMTP</label>
+                                <input type="password" name="smtp_password" id="smtp_password" value="{{ smtp_password }}" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm">
+                            </div>
+                            <div class="md:col-span-2">
+                                <label for="smtp_receiver" class="block text-sm font-medium text-gray-300 mb-1">E-mail de Destino (Para os Alertas)</label>
+                                <input type="text" name="smtp_receiver" id="smtp_receiver" value="{{ smtp_receiver }}" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm" placeholder="alertas@suaempresa.com">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="md:col-span-2">
+                        <label for="database_url" class="block text-sm font-medium text-gray-300 mb-1">DATABASE_URL
+                            (Conexão PostgreSQL)</label>
+                        <input type="text" name="database_url" id="database_url" value="{{ database_url }}"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm"
+                            placeholder="postgresql+psycopg://user:pass@host:port/dbname">
+                        <p class="text-xs text-gray-400 mt-1">String de conexão com o banco de dados principal. Requer
+                            reinicialização do container.</p>
+                    </div>
+                    <div>
+                        <label for="encryption_key" class="block text-sm font-medium text-gray-300 mb-1">ENCRYPTION_KEY
+                            (Criptografia)</label>
+                        <input type="password" name="encryption_key" id="encryption_key" value="{{ encryption_key }}"
+                            class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm">
+                        <p class="text-xs text-gray-400 mt-1">Chave para criptografar senhas e backups. <strong>Não
+                                altere se houver dados criptografados!</strong> Requer reinicialização.</p>
+                    </div>
+
+                    <!-- Configuração de IA -->
+                    <div class="md:col-span-2 border-t border-gray-600 pt-4">
+                        <h3 class="text-lg font-medium text-purple-400 mb-3">Inteligência Artificial</h3>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div class="md:col-span-2">
+                                <label for="ai_provider" class="block text-sm font-medium text-gray-300 mb-1">Provedor
+                                    de IA Ativo</label>
+                                <select name="ai_provider" id="ai_provider"
+                                    class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-purple-500 focus:border-purple-500 text-white shadow-inner">
+                                    <option value="gemini" {% if ai_provider=='gemini' %}selected{% endif %}>Google
+                                        Gemini</option>
+                                    <option value="azure" {% if ai_provider=='azure' %}selected{% endif %}>Microsoft
+                                        Azure OpenAI</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="gemini_api_key" class="block text-sm font-medium text-gray-300 mb-1">Google
+                                    Gemini API Key</label>
+                                <div class="flex gap-2">
+                                    <input type="password" name="gemini_api_key" id="gemini_api_key"
+                                        value="{{ gemini_api_key }}"
+                                        class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-teal-500 focus:border-teal-500 text-white shadow-inner font-mono text-sm">
+                                    <button type="button" id="testGeminiBtn"
+                                        class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg whitespace-nowrap">Testar</button>
+                                </div>
+                                <p class="text-xs text-gray-400 mt-1"><span id="geminiTestResult"></span></p>
+                            </div>
+
+                            <div class="space-y-3">
+                                <label class="block text-sm font-medium text-gray-300">Microsoft Azure OpenAI</label>
+                                <input type="password" name="azure_api_key" id="azure_api_key"
+                                    value="{{ azure_api_key }}" placeholder="Azure API Key"
+                                    class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-purple-500 focus:border-purple-500 text-white shadow-inner font-mono text-sm">
+                                <input type="text" name="azure_endpoint" id="azure_endpoint"
+                                    value="{{ azure_endpoint }}" placeholder="https://seu-recurso.openai.azure.com/"
+                                    class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-purple-500 focus:border-purple-500 text-white shadow-inner font-mono text-sm">
+                                <p class="text-xs text-gray-400">Use apenas a URL base (ex:
+                                    https://nome.openai.azure.com/). Não inclua /openai/deployments...</p>
+                                <div class="flex gap-2">
+                                    <input type="text" name="azure_deployment" id="azure_deployment"
+                                        value="{{ azure_deployment }}" placeholder="Deployment Name (Model)"
+                                        class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-purple-500 focus:border-purple-500 text-white shadow-inner font-mono text-sm">
+                                    <button type="button" id="testAzureBtn"
+                                        class="bg-purple-600 hover:bg-purple-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg whitespace-nowrap">Testar</button>
+                                </div>
+                                <p class="text-xs text-gray-400 mt-1"><span id="azureTestResult"></span></p>
+                            </div>
+
+                            <!-- Agendamento de Análise Preditiva -->
+                            <div class="md:col-span-2 border-t border-gray-600 pt-4 mt-2">
+                                <h4 class="text-sm font-medium text-gray-300 mb-3 flex items-center gap-2">
+                                    <svg class="w-4 h-4 text-purple-400" fill="none" stroke="currentColor"
+                                        viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                                    </svg>
+                                    Automação de Análise Preditiva
+                                </h4>
+                                <div class="flex items-center gap-4">
+                                    <input type="time" name="predictive_schedule_time"
+                                        value="{{ predictive_schedule_time }}"
+                                        class="px-3 py-2 bg-gray-600 border border-gray-500 rounded-md text-white shadow-inner">
+                                    <div class="flex items-center">
+                                        <input type="checkbox" name="predictive_enabled" id="predictive_enabled" {% if
+                                            predictive_enabled %}checked{% endif %}
+                                            class="w-4 h-4 text-purple-600 bg-gray-700 border-gray-600 rounded focus:ring-purple-500">
+                                        <label for="predictive_enabled" class="ml-2 text-sm text-gray-300">Ativar
+                                            verificação diária e alertas no Teams</label>
+                                    </div>
+                                </div>
+                                <p class="text-xs text-gray-400 mt-1">Se ativado, a IA analisará os backups todo dia no
+                                    horário definido e enviará um alerta no Teams caso detecte anomalias (ex:
+                                    Ransomware).</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Configuração FinOps -->
+                    <div class="md:col-span-2 border-t border-gray-600 pt-4 mt-2">
+                        <h4 class="text-sm font-medium text-gray-300 mb-3 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z">
+                                </path>
+                            </svg>
+                            Estimativa de Custos (FinOps)
+                        </h4>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <label for="cloud_cost_per_gb"
+                                    class="block text-sm font-medium text-gray-300 mb-1">Custo por GB ($)</label>
+                                <input type="number" step="0.0001" name="cloud_cost_per_gb" id="cloud_cost_per_gb"
+                                    value="{{ cloud_cost_per_gb }}"
+                                    class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-emerald-500 focus:border-emerald-500 text-white shadow-inner"
+                                    placeholder="0.023">
+                                <p class="text-xs text-gray-400 mt-1">Valor usado para calcular a estimativa de custos
+                                    no Dashboard (Ex: AWS S3 Standard = 0.023).</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Configuração de Throttling -->
+                    <div class="md:col-span-2 border-t border-gray-600 pt-4 mt-2">
+                        <h4 class="text-sm font-medium text-gray-300 mb-3 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4">
+                                </path>
+                            </svg>
+                            Controle de Banda (Throttling)
+                        </h4>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div class="md:col-span-3 flex items-center">
+                                <input type="checkbox" name="throttle_enabled" id="throttle_enabled" {% if
+                                    throttle_enabled %}checked{% endif %}
+                                    class="w-4 h-4 text-orange-600 bg-gray-700 border-gray-600 rounded focus:ring-orange-500">
+                                <label for="throttle_enabled" class="ml-2 text-sm text-gray-300">Ativar limite de banda
+                                    para uploads durante o horário comercial</label>
+                            </div>
+                            <div>
+                                <label for="throttle_start_hour"
+                                    class="block text-sm font-medium text-gray-300 mb-1">Início (Hora)</label>
+                                <input type="number" name="throttle_start_hour" id="throttle_start_hour"
+                                    value="{{ throttle_start_hour }}" min="0" max="23"
+                                    class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-orange-500 focus:border-orange-500 text-white shadow-inner">
+                            </div>
+                            <div>
+                                <label for="throttle_end_hour" class="block text-sm font-medium text-gray-300 mb-1">Fim
+                                    (Hora)</label>
+                                <input type="number" name="throttle_end_hour" id="throttle_end_hour"
+                                    value="{{ throttle_end_hour }}" min="0" max="23"
+                                    class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-orange-500 focus:border-orange-500 text-white shadow-inner">
+                            </div>
+                            <div>
+                                <label for="throttle_limit_mbps"
+                                    class="block text-sm font-medium text-gray-300 mb-1">Limite (MB/s)</label>
+                                <div class="flex gap-2">
+                                    <input type="number" step="0.1" name="throttle_limit_mbps" id="throttle_limit_mbps"
+                                        value="{{ throttle_limit_mbps }}" min="1"
+                                        class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-orange-500 focus:border-orange-500 text-white shadow-inner">
+                                    <button type="button" id="testSpeedBtn"
+                                        class="bg-orange-600 hover:bg-orange-500 text-white font-bold py-2 px-3 rounded transition duration-150 shadow-lg whitespace-nowrap text-xs"
+                                        title="Testar velocidade de upload para a nuvem">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                                        </svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <p class="text-xs text-gray-400 mt-2">Limita a velocidade de upload para a nuvem para não
+                            impactar a rede durante o horário de trabalho.</p>
+                    </div>
+
+                    <!-- Configuração de Resiliência (Multipart) -->
+                    <div class="md:col-span-2 border-t border-gray-600 pt-4 mt-2">
+                        <h4 class="text-sm font-medium text-gray-300 mb-3 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z">
+                                </path>
+                            </svg>
+                            Resiliência de Rede & Upload (Multipart)
+                        </h4>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <label for="s3_chunk_size_mb"
+                                    class="block text-sm font-medium text-gray-300 mb-1">Tamanho do Chunk (MB)</label>
+                                <input type="number" name="s3_chunk_size_mb" id="s3_chunk_size_mb"
+                                    value="{{ s3_chunk_size_mb }}" min="5" max="5000"
+                                    class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-blue-500 focus:border-blue-500 text-white shadow-inner">
+                                <p class="text-xs text-gray-400 mt-1">Tamanho de cada parte do upload. Menor = mais
+                                    resiliente a falhas; Maior = mais rápido. Padrão: 100 MB.</p>
+                            </div>
+                            <div>
+                                <label for="s3_max_retries" class="block text-sm font-medium text-gray-300 mb-1">Máximo
+                                    de Tentativas (Retries)</label>
+                                <input type="number" name="s3_max_retries" id="s3_max_retries"
+                                    value="{{ s3_max_retries }}" min="1" max="20"
+                                    class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-blue-500 focus:border-blue-500 text-white shadow-inner">
+                                <p class="text-xs text-gray-400 mt-1">Quantas vezes tentar reenviar uma parte falha
+                                    antes de desistir. Padrão: 5.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Configuração LDAP/AD -->
+                    <div class="md:col-span-2 border-t border-gray-600 pt-4 mt-4">
+                        <h3 class="text-lg font-medium text-sky-400 mb-3 flex items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.973 0 004 15v3H1v-3a3.005 3.005 0 013.75-2.906z" />
+                            </svg>
+                            Integração com Single Sign-On (LDAP/Active Directory)
+                        </h3>
+                        <div class="space-y-4">
+                            <div class="flex items-center">
+                                <input type="checkbox" name="ldap_enabled" id="ldap_enabled" {% if ldap_enabled %}checked{% endif %} class="w-4 h-4 text-sky-600 bg-gray-700 border-gray-600 rounded focus:ring-sky-500">
+                                <label for="ldap_enabled" class="ml-2 text-sm text-gray-300">Habilitar Login via LDAP/AD</label>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div class="md:col-span-2">
+                                    <label for="ldap_server" class="block text-sm font-medium text-gray-300 mb-1">Servidor LDAP</label>
+                                    <input type="text" name="ldap_server" id="ldap_server" value="{{ ldap_server }}" placeholder="ad.suaempresa.com" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-sky-500 focus:border-sky-500 text-white shadow-inner">
+                                </div>
+                                <div>
+                                    <label for="ldap_port" class="block text-sm font-medium text-gray-300 mb-1">Porta</label>
+                                    <input type="number" name="ldap_port" id="ldap_port" value="{{ ldap_port }}" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-sky-500 focus:border-sky-500 text-white shadow-inner">
+                                </div>
+                            </div>
+                            <div class="flex items-center">
+                                <input type="checkbox" name="ldap_use_ssl" id="ldap_use_ssl" {% if ldap_use_ssl %}checked{% endif %} class="w-4 h-4 text-sky-600 bg-gray-700 border-gray-600 rounded focus:ring-sky-500">
+                                <label for="ldap_use_ssl" class="ml-2 text-sm text-gray-300">Usar SSL (LDAPS)</label>
+                            </div>
+                            <div>
+                                <label for="ldap_base_dn" class="block text-sm font-medium text-gray-300 mb-1">Base DN</label>
+                                <input type="text" name="ldap_base_dn" id="ldap_base_dn" value="{{ ldap_base_dn }}" placeholder="DC=suaempresa,DC=com" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-sky-500 focus:border-sky-500 text-white shadow-inner">
+                                <p class="text-xs text-gray-400 mt-1">Usado para construir o UPN do usuário (ex: usuario@suaempresa.com) se ele digitar apenas 'usuario'.</p>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label for="ldap_bind_user" class="block text-sm font-medium text-gray-300 mb-1">Usuário de Serviço (Bind User)</label>
+                                    <input type="text" name="ldap_bind_user" id="ldap_bind_user" value="{{ ldap_bind_user }}" placeholder="user@domain.com" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-sky-500 focus:border-sky-500 text-white shadow-inner">
+                                </div>
+                                <div>
+                                    <label for="ldap_bind_password" class="block text-sm font-medium text-gray-300 mb-1">Senha do Usuário de Serviço</label>
+                                    <div class="flex gap-2">
+                                        <input type="password" name="ldap_bind_password" id="ldap_bind_password" placeholder="••••••" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-sky-500 focus:border-sky-500 text-white shadow-inner">
+                                        <button type="button" id="testLdapConnectionBtn" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg whitespace-nowrap">Testar Conexão</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                </div>
+                <div class="flex justify-end mt-6">
+                    <button type="submit" name="save_settings" value="true"
+                        class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-6 rounded transition duration-150 shadow-lg">
+                        Salvar Configurações
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Mapeamento de Grupos LDAP -->
+        <div class="mt-8 bg-slate-800/60 p-6 rounded-xl border border-slate-700/50">
+            <h2 class="text-xl font-semibold text-sky-400 mb-4 flex items-center gap-2.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                <path d="M10 12a2 2 0 100-4 2 2 0 000 4z" />
+                                <path fill-rule="evenodd" d="M.458 10C1.732 5.943 5.523 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clip-rule="evenodd" />
+                            </svg>
+                Mapeamento de Grupos (AD/LDAP &rarr; Papéis)
+            </h2>
+                        <p class="text-xs text-gray-400 mb-4">Vincule um Grupo do Active Directory a um Papel do sistema. Quando um usuário do AD fizer login, ele receberá as permissões do papel correspondente.</p>
+                        
+                        <!-- Formulário para adicionar novo mapeamento -->
+                        <form method="POST" action="{{ url_for('admin.admin_panel') }}" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end bg-slate-900/40 p-4 rounded-lg border border-slate-700/50 mb-4">
+                            <input type="hidden" name="add_ldap_mapping" value="true">
+                            <div class="md:col-span-2">
+                                <label for="ldap_group_dn" class="block text-sm font-medium text-gray-300 mb-1">Nome do Grupo no AD (Distinguished Name)</label>
+                                <input type="text" name="ldap_group_dn" id="ldap_group_dn" placeholder="CN=DBAs,OU=Groups,DC=empresa,DC=com" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-sky-500 focus:border-sky-500 text-white shadow-inner font-mono text-sm">
+                            </div>
+                            <div>
+                                <label for="role_id_mapping" class="block text-sm font-medium text-gray-300 mb-1">Papel no Sistema</label>
+                                <select name="role_id" id="role_id_mapping" class="w-full px-4 py-2 bg-gray-600 border border-gray-500 rounded-md focus:ring-sky-500 focus:border-sky-500 text-white shadow-inner">
+                                    {% for role in roles %}
+                                    <option value="{{ role.id }}">{{ role.name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                    <div class="md:col-span-3 text-right flex justify-end gap-2">
+                        <button type="button" id="testLdapGroupBtn" class="bg-gray-600 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg border border-gray-500">Testar Grupo</button>
+                                <button type="submit" class="bg-sky-600 hover:bg-sky-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg">Adicionar Mapeamento</button>
+                            </div>
+                        </form>
+
+                        <!-- Tabela de mapeamentos existentes -->
+                        <div class="bg-slate-900/40 rounded-lg border border-slate-700/50 overflow-hidden">
+                            <table class="min-w-full">
+                                <thead class="bg-slate-900/60">
+                                    <tr>
+                                        <th class="px-4 py-2 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">Grupo AD/LDAP</th>
+                                        <th class="px-4 py-2 text-left text-xs font-semibold text-gray-400 uppercase tracking-wider">Papel no Sistema</th>
+                                        <th class="px-4 py-2 text-right text-xs font-semibold text-gray-400 uppercase tracking-wider">Ação</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-700/50">
+                                    {% if ldap_mappings %}
+                                        {% for mapping in ldap_mappings %}
+                                        <tr>
+                                            <td class="px-4 py-2 text-sm text-gray-300 font-mono">{{ mapping.ldap_group_dn }}</td>
+                                            <td class="px-4 py-2 text-sm text-cyan-400">{{ mapping.role.name }}</td>
+                                            <td class="px-4 py-2 text-right">
+                                                <form action="{{ url_for('admin.delete_ldap_mapping', mapping_id=mapping.id) }}" method="POST" onsubmit="return confirm('Tem certeza?');">
+                                                    <button type="submit" class="text-red-400 hover:text-red-300 text-xs font-bold">Excluir</button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                        {% endfor %}
+                                    {% else %}
+                                        <tr>
+                                            <td colspan="3" class="px-4 py-4 text-center text-sm text-gray-500">Nenhum mapeamento configurado.</td>
+                                        </tr>
+                                    {% endif %}
+                                </tbody>
+                            </table>
+                        </div>
+        </div>
+
+        <!-- Área de Manutenção -->
+        <div class="mt-8 bg-slate-800/60 p-6 rounded-xl border border-slate-700/50 maintenance-area">
+            <h2 class="text-xl font-semibold text-red-400 mb-4">Área de Manutenção</h2>
+                        <p class="text-sm text-gray-400 mb-3">Ações avançadas para correção de problemas no sistema.</p>
+            <form method="POST" action="{{ url_for('admin.admin_panel') }}" class="flex flex-wrap gap-4">
+                            <button type="submit" name="reset_stuck_tasks" value="true"
+                                class="bg-red-700 hover:bg-red-600 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg border border-red-500"
+                                onclick="return confirm('Isso marcará todas as tarefas que constam como \'Running\' como \'Failed\'. Use apenas se tiver certeza que nada está rodando de fato. Continuar?')">
+                                Resetar Tarefas Travadas
+                            </button>
+                            <button type="submit" name="restart_service" value="true"
+                                class="bg-yellow-600 hover:bg-yellow-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg border border-yellow-500"
+                                onclick="return confirm('Isso irá reiniciar o serviço web. Conexões ativas podem ser perdidas momentaneamente. Continuar?')">
+                                Reiniciar Serviço Web
+                            </button>
+                            <button type="button" id="btnResticCheck"
+                                class="bg-purple-600 hover:bg-purple-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg border border-purple-500">
+                                Verificar Integridade Restic
+                            </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal para Análise da IA -->
+    <div id="ai-analysis-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-[100] flex items-center justify-center p-4">
+        <div class="bg-slate-800/80 rounded-xl shadow-2xl border border-emerald-600 max-w-3xl w-full p-6 relative">
+            <button id="close-ai-modal" class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
+            <h2 class="text-2xl font-bold text-cyan-400 mb-4"><span class="inline-block mr-2">✨</span>Análise da IA (Gemini)</h2>
+            <div id="ai-analysis-content" class="prose prose-sm max-w-none bg-gray-50 text-gray-900 p-4 rounded-lg max-h-[70vh] overflow-y-auto border border-gray-300"></div>
+            <div id="ai-analysis-loader" class="hidden text-center p-8">
+                <svg class="animate-spin h-8 w-8 text-cyan-400 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                <p class="mt-2 text-slate-400">Analisando dados... Isso pode levar alguns segundos.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Otimização (IA) -->
+    <div id="optimization-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-[100] flex items-center justify-center p-4">
+        <div class="bg-slate-800/80 rounded-xl shadow-2xl border border-blue-600 max-w-4xl w-full p-6 relative max-h-[90vh] flex flex-col">
+            <button id="close-optimization-modal" class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
+            <h2 class="text-2xl font-bold text-blue-400 mb-2 flex items-center gap-2">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                Consultor de Infraestrutura (IA)
+            </h2>
+            <p class="text-slate-400 text-sm mb-6">Alvo: <span id="opt-server-name" class="font-semibold text-white"></span></p>
+
+            <div id="opt-content-area" class="flex-grow overflow-y-auto bg-gray-50 rounded-lg p-4 border border-gray-300 prose max-w-none font-mono text-sm text-gray-900">
+                <div class="text-center text-slate-500 mt-10">Iniciando análise...</div>
+            </div>
+
+            <div id="opt-loading" class="hidden absolute inset-0 bg-gray-900/80 flex items-center justify-center rounded-xl z-10">
+                <div class="text-center">
+                    <svg class="animate-spin h-10 w-10 text-blue-500 mx-auto mb-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    <p class="text-blue-400 font-medium">A IA está analisando os dados...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Teste de Velocidade -->
+    <div id="speedTestModal"
+        class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-[100] flex items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-xl shadow-2xl border border-orange-600 max-w-md w-full p-6 relative">
+            <button id="closeSpeedTestModal"
+                class="absolute top-4 right-4 text-gray-400 hover:text-white">&times;</button>
+            <h2 class="text-xl font-bold text-orange-400 mb-4">Teste de Velocidade de Upload</h2>
+            <p class="text-gray-300 text-sm mb-4">Selecione um storage para enviar um arquivo de teste (10MB) e medir a
+                velocidade real.</p>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">Storage de Destino</label>
+                    <select id="speedTestStorage"
+                        class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white focus:ring-orange-500">
+                        {% for storage in active_storages %}
+                        <option value="{{ storage.id }}">{{ storage.name }} ({{ storage.provider }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div id="speedTestResult"
+                    class="hidden p-3 bg-gray-900 rounded border border-gray-700 text-sm text-center"></div>
+                <button id="runSpeedTestBtn"
+                    class="w-full py-2 bg-orange-600 hover:bg-orange-500 text-white rounded font-bold shadow-lg transition-colors">Iniciar
+                    Teste</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Restic Check -->
+    <div id="resticCheckModal"
+        class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-[100] flex items-center justify-center p-4">
+        <div
+            class="bg-gray-800 rounded-xl shadow-2xl border border-purple-600 max-w-3xl w-full p-6 relative flex flex-col max-h-[80vh]">
+            <button id="closeResticModal" class="absolute top-4 right-4 text-gray-400 hover:text-white">&times;</button>
+            <h2 class="text-xl font-bold text-purple-400 mb-4">Verificação de Integridade (Restic)</h2>
+            <div id="resticCheckOutput"
+                class="flex-grow overflow-y-auto bg-gray-900 p-4 rounded border border-gray-700 font-mono text-xs text-gray-300 whitespace-pre-wrap">
+                Aguardando execução...</div>
+            <div class="mt-4 flex justify-end">
+                <button id="closeResticModalBtn"
+                    class="bg-gray-600 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded">Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Teste de Ciclo de Backup -->
+    <div id="cycleTestModal"
+        class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-[100] flex items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-xl shadow-2xl border border-blue-600 max-w-md w-full p-6 relative">
+            <button id="closeCycleTestModal"
+                class="absolute top-4 right-4 text-gray-400 hover:text-white">&times;</button>
+            <h2 class="text-xl font-bold text-blue-400 mb-4">Teste de Ciclo de Backup (SQL Server)</h2>
+            <p class="text-gray-300 text-sm mb-4">Isso criará um banco temporário e executará a sequência: Full -> Dados
+                -> Diff -> Dados -> Log.</p>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">Servidor SQL Server</label>
+                    <select id="cycleTestServer"
+                        class="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white focus:ring-blue-500">
+                        <!-- Opções preenchidas via JS -->
+                    </select>
+                </div>
+                <div id="cycleTestResult"
+                    class="hidden p-3 bg-gray-900 rounded border border-gray-700 text-sm font-mono text-xs whitespace-pre-wrap">
+                </div>
+                <button id="runCycleTestBtn"
+                    class="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white rounded font-bold shadow-lg transition-colors">
+                    Iniciar Simulação
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('testGeminiBtn').addEventListener('click', async function () {
+            const btn = this;
+            const apiKeyInput = document.getElementById('gemini_api_key');
+            const resultSpan = document.getElementById('geminiTestResult');
+
+            btn.disabled = true;
+            btn.textContent = '...';
+            resultSpan.className = 'text-gray-400 ml-2';
+            resultSpan.textContent = 'Testando conexão...';
+
+            const formData = new FormData();
+            formData.append('api_key', apiKeyInput.value);
+
+            try {
+                const response = await fetch("{{ url_for('ai.test_gemini_connection') }}", { method: 'POST', body: formData });
+                const data = await response.json();
+                resultSpan.className = data.status === 'success' ? 'text-green-400 ml-2 font-bold' : 'text-red-400 ml-2 font-bold';
+                resultSpan.textContent = data.message;
+            } catch (e) {
+                resultSpan.className = 'text-red-400 ml-2 font-bold';
+                resultSpan.textContent = 'Erro de rede ao testar.';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Testar';
+            }
+        });
+
+        document.getElementById('testAzureBtn').addEventListener('click', async function () {
+            const btn = this;
+            const resultSpan = document.getElementById('azureTestResult');
+
+            btn.disabled = true;
+            btn.textContent = '...';
+            resultSpan.className = 'text-gray-400 ml-2';
+            resultSpan.textContent = 'Testando conexão...';
+
+            const formData = new FormData();
+            formData.append('azure_api_key', document.getElementById('azure_api_key').value);
+            formData.append('azure_endpoint', document.getElementById('azure_endpoint').value);
+            formData.append('azure_deployment', document.getElementById('azure_deployment').value);
+
+            try {
+                const response = await fetch("{{ url_for('ai.test_azure_connection') }}", { method: 'POST', body: formData });
+                const data = await response.json();
+                resultSpan.className = data.status === 'success' ? 'text-green-400 ml-2 font-bold' : 'text-red-400 ml-2 font-bold';
+                resultSpan.textContent = data.message;
+            } catch (e) {
+                resultSpan.className = 'text-red-400 ml-2 font-bold';
+                resultSpan.textContent = 'Erro de rede ao testar.';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Testar';
+            }
+        });
+
+        // Lógica Restic Check
+        const btnResticCheck = document.getElementById('btnResticCheck');
+        const resticModal = document.getElementById('resticCheckModal');
+        const resticOutput = document.getElementById('resticCheckOutput');
+        const closeResticModal = document.getElementById('closeResticModal');
+        const closeResticModalBtn = document.getElementById('closeResticModalBtn');
+
+        // Lógica Teste de Ciclo
+        const cycleTestModal = document.getElementById('cycleTestModal');
+        const closeCycleTestModal = document.getElementById('closeCycleTestModal');
+        const runCycleTestBtn = document.getElementById('runCycleTestBtn');
+        const cycleTestResult = document.getElementById('cycleTestResult');
+        const cycleTestServer = document.getElementById('cycleTestServer');
+
+        // Adiciona botão para abrir o modal (pode ser adicionado na área de manutenção ou servidores)
+        // Como não tenho acesso fácil para injetar o botão no HTML principal sem contexto, 
+        // vou assumir que você pode adicionar um botão com id="openCycleTestBtn" onde preferir,
+        // ou posso injetar via JS na área de manutenção.
+
+        // Injeta botão na área de manutenção
+        const maintenanceArea = document.querySelector('.maintenance-area form.flex.flex-wrap.gap-4');
+        if (maintenanceArea) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg border border-blue-500';
+            btn.textContent = 'Simular Ciclo de Backup (SQL)';
+            btn.onclick = () => {
+                // Carrega servidores SQL Server
+                cycleTestServer.innerHTML = '<option value="" disabled selected>Carregando...</option>';
+                // Usa a lista de usuários/roles/etc que já está no template, mas servidores não estão disponíveis globalmente aqui.
+                // Vamos fazer um fetch rápido ou usar uma lista se disponível.
+                // Como admin.html recebe 'users', 'roles', etc, mas não 'servers', precisamos buscar.
+                fetch('/api/list_servers_debug').then(r => r.json()).then(servers => {
+                    cycleTestServer.innerHTML = '';
+                    servers.forEach(s => {
+                        // Filtra apenas SQL Server (idealmente o backend faria isso, mas aqui é visual)
+                        // Como list_servers_debug retorna apenas id e nome, não sabemos o tipo.
+                        // Vamos listar todos e deixar o backend validar.
+                        cycleTestServer.add(new Option(s.name, s.id));
+                    });
+                });
+                cycleTestModal.classList.remove('hidden');
+            };
+            maintenanceArea.appendChild(btn);
+        }
+
+        if (closeCycleTestModal) closeCycleTestModal.onclick = () => cycleTestModal.classList.add('hidden');
+
+        if (runCycleTestBtn) {
+            runCycleTestBtn.onclick = async () => {
+                const serverId = cycleTestServer.value;
+                if (!serverId) return alert('Selecione um servidor.');
+
+                runCycleTestBtn.disabled = true;
+                runCycleTestBtn.textContent = 'Iniciando...';
+                cycleTestResult.classList.remove('hidden');
+                cycleTestResult.textContent = 'Enviando comando...';
+
+                try {
+                    const res = await fetch('/api/test_backup_cycle', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ server_id: serverId })
+                    });
+                    const data = await res.json();
+
+                    if (data.status === 'success') {
+                        cycleTestResult.textContent = "Sucesso!\n" + data.details.join('\n');
+                        cycleTestResult.classList.add('text-green-400');
+                        cycleTestResult.classList.remove('text-red-400');
+                    } else {
+                        cycleTestResult.textContent = "Erro: " + data.message;
+                        cycleTestResult.classList.add('text-red-400');
+                        cycleTestResult.classList.remove('text-green-400');
+                    }
+                } catch (e) {
+                    cycleTestResult.textContent = "Erro de conexão: " + e.message;
+                } finally {
+                    runCycleTestBtn.disabled = false;
+                    runCycleTestBtn.textContent = 'Iniciar Simulação';
+                }
+            };
+        }
+
+        // Lógica Teste de Velocidade
+        const testSpeedBtn = document.getElementById('testSpeedBtn');
+        const speedTestModal = document.getElementById('speedTestModal');
+        const closeSpeedTestModal = document.getElementById('closeSpeedTestModal');
+        const runSpeedTestBtn = document.getElementById('runSpeedTestBtn');
+        const speedTestResult = document.getElementById('speedTestResult');
+        const speedTestStorage = document.getElementById('speedTestStorage');
+
+        if (testSpeedBtn) {
+            testSpeedBtn.addEventListener('click', () => {
+                if (speedTestStorage.options.length === 0) {
+                    alert('Nenhum storage ativo configurado para teste.');
+                    return;
+                }
+                speedTestModal.classList.remove('hidden');
+                speedTestResult.classList.add('hidden');
+            });
+        }
+
+        if (closeSpeedTestModal) closeSpeedTestModal.addEventListener('click', () => speedTestModal.classList.add('hidden'));
+
+        if (runSpeedTestBtn) {
+            runSpeedTestBtn.addEventListener('click', async () => {
+                const storageId = speedTestStorage.value;
+                runSpeedTestBtn.disabled = true;
+                runSpeedTestBtn.textContent = 'Testando...';
+                speedTestResult.classList.remove('hidden');
+                speedTestResult.innerHTML = '<span class="text-gray-400 animate-pulse">Enviando arquivo de 10MB...</span>';
+
+                try {
+                    const res = await fetch('/api/test_upload_speed', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ storage_id: storageId })
+                    });
+                    const data = await res.json();
+                    if (data.status === 'success') {
+                        speedTestResult.innerHTML = `<div class="text-emerald-400 font-bold text-lg">${data.speed_mbps} MB/s</div><div class="text-gray-500 text-xs">Tempo: ${data.duration}s | Tamanho: ${data.file_size_mb}MB</div>`;
+                    } else {
+                        speedTestResult.innerHTML = `<span class="text-red-400">Erro: ${data.message}</span>`;
+                    }
+                } catch (e) {
+                    speedTestResult.innerHTML = `<span class="text-red-400">Erro de conexão: ${e.message}</span>`;
+                } finally {
+                    runSpeedTestBtn.disabled = false;
+                    runSpeedTestBtn.textContent = 'Iniciar Teste';
+                }
+            });
+        }
+
+        const testLdapConnBtn = document.getElementById('testLdapConnectionBtn');
+        if (testLdapConnBtn) {
+            testLdapConnBtn.addEventListener('click', async function() {
+                const btn = this;
+                const originalText = btn.textContent;
+                btn.disabled = true;
+                btn.textContent = '...';
+
+                const formData = new FormData();
+                formData.append('ldap_server', document.getElementById('ldap_server').value);
+                formData.append('ldap_port', document.getElementById('ldap_port').value);
+                formData.append('ldap_use_ssl', document.getElementById('ldap_use_ssl').checked);
+                formData.append('ldap_bind_user', document.getElementById('ldap_bind_user').value);
+                formData.append('ldap_bind_password', document.getElementById('ldap_bind_password').value);
+
+                try {
+                    const response = await fetch('/admin/test_ldap_connection', { method: 'POST', body: formData });
+                    const data = await response.json();
+                    showToast(data.message, data.status === 'success' ? 'success' : 'error');
+                } catch(e) {
+                    showToast('Erro de conexão ao testar LDAP.', 'error');
+                } finally {
+                    btn.disabled = false;
+                    btn.textContent = originalText;
+                }
+            });
+        }
+
+        // Função para preencher o form de importação a partir da tabela
+        window.fillImportDn = function(dn, roleId) {
+            document.getElementById('import_group_dn').value = dn;
+            if(roleId) document.getElementById('import_role_id').value = roleId;
+            showToast('Dados preenchidos no formulário de importação abaixo.', 'success');
+        };
+
+        const btnImportLdap = document.getElementById('btnImportLdap');
+        if (btnImportLdap) {
+            btnImportLdap.addEventListener('click', async function() {
+                const btn = this;
+                const dn = document.getElementById('import_group_dn').value;
+                const role = document.getElementById('import_role_id').value;
+                
+                if(!dn) { showToast('Informe o DN do grupo.', 'error'); return; }
+                
+                btn.disabled = true;
+                btn.textContent = 'Importando...';
+                
+                const formData = new FormData();
+                formData.append('group_dn', dn);
+                formData.append('default_role_id', role);
+                
+                try {
+                    const res = await fetch('/admin/import_ldap_users', { method: 'POST', body: formData });
+                    const data = await res.json();
+                    showToast(data.message, data.status === 'success' ? 'success' : 'error');
+                } catch(e) {
+                    showToast('Erro na requisição.', 'error');
+                } finally {
+                    btn.disabled = false;
+                    btn.textContent = 'Importar Agora';
+                }
+            });
+        }
+
+        if (btnResticCheck) {
+            btnResticCheck.addEventListener('click', async () => {
+                resticModal.classList.remove('hidden');
+                resticOutput.textContent = 'Executando "restic check"... Isso pode levar alguns minutos dependendo do tamanho do repositório.';
+                resticOutput.classList.add('animate-pulse');
+
+                try {
+                    const response = await fetch("{{ url_for('admin.admin_restic_check') }}", { method: 'POST' });
+                    const data = await response.json();
+
+                    resticOutput.classList.remove('animate-pulse');
+                    if (data.status === 'success') {
+                        resticOutput.textContent = data.output || data.message;
+                        resticOutput.classList.add('text-green-400');
+                        resticOutput.classList.remove('text-red-400', 'text-gray-300');
+                    } else {
+                        resticOutput.textContent = `ERRO: ${data.message}\n\n${data.output || ''}`;
+                        resticOutput.classList.add('text-red-400');
+                        resticOutput.classList.remove('text-green-400', 'text-gray-300');
+                    }
+                } catch (e) {
+                    resticOutput.classList.remove('animate-pulse');
+                    resticOutput.textContent = `Erro de conexão: ${e.message}`;
+                    resticOutput.classList.add('text-red-400');
+                }
+            });
+        }
+        const hideResticModal = () => { resticModal.classList.add('hidden'); resticOutput.textContent = ''; resticOutput.classList.remove('text-green-400', 'text-red-400'); resticOutput.classList.add('text-gray-300'); };
+        if (closeResticModal) closeResticModal.addEventListener('click', hideResticModal);
+        if (closeResticModalBtn) closeResticModalBtn.addEventListener('click', hideResticModal);
+    </script>
+
+    <!-- Scripts Modulares -->
+    <script src="{{ url_for('static', filename='js/common.js') }}" defer></script>
+</body>
+
+</html>

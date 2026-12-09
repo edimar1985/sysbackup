@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Editar Cloud Storage</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen p-6">
+    <div class="max-w-3xl mx-auto bg-gray-800 rounded-xl border border-gray-700 shadow-2xl p-8">
+        <div class="flex justify-between items-center mb-6">
+            <h1 class="text-2xl font-bold text-emerald-400">Editar Armazenamento em Nuvem</h1>
+            <a href="{{ url_for('main.index') }}" class="text-gray-400 hover:text-white transition-colors">&larr; Voltar</a>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="mb-4 p-4 rounded-lg {{ 'bg-red-900/50 text-red-200' if category == 'error' else 'bg-green-900/50 text-green-200' }}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <form method="POST" class="space-y-5">
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Nome (Identificador)</label>
+                <input type="text" name="name" value="{{ storage.name }}" required class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 text-white">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Provedor</label>
+                <select name="provider" required class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 text-white">
+                    <option value="AWS" {% if storage.provider == 'AWS' %}selected{% endif %}>AWS S3</option>
+                    <option value="MINIO" {% if storage.provider == 'MINIO' %}selected{% endif %}>MinIO</option>
+                    <option value="GOOGLE" {% if storage.provider == 'GOOGLE' %}selected{% endif %}>Google Cloud Storage</option>
+                    <option value="AZURE" {% if storage.provider == 'AZURE' %}selected{% endif %}>Azure Blob Storage</option>
+                    <option value="HUAWEI" {% if storage.provider == 'HUAWEI' %}selected{% endif %}>Huawei Cloud</option>
+                </select>
+            </div>
+            <div id="huawei_region_div" class="{{ 'hidden' if storage.provider != 'HUAWEI' else '' }}">
+                <label class="block text-sm font-medium text-gray-300 mb-1">Região Huawei (Preenchimento Automático)</label>
+                <select id="cs_huawei_region_select" class="mt-1 block w-full px-4 py-2.5 bg-gray-700 border border-gray-600 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 text-white">
+                    <option value="">Selecione a região...</option>
+                    <!-- Opções inseridas via JS -->
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Bucket Name</label>
+                <input type="text" name="bucket_name" value="{{ storage.bucket_name }}" required class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 text-white">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Região (Opcional)</label>
+                <input type="text" name="region" value="{{ storage.region or '' }}" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 text-white">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Endpoint URL (Opcional)</label>
+                <input type="text" name="endpoint_url" value="{{ storage.endpoint_url or '' }}" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 text-white">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Access Key</label>
+                <input type="text" name="access_key" value="{{ storage.access_key or '' }}" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 text-white">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-1">Secret Key (Deixe em branco para manter a atual)</label>
+                <input type="password" name="secret_key" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-emerald-500 focus:border-emerald-500 text-white" placeholder="••••••••">
+            </div>
+            <button type="submit" class="w-full py-3 px-4 rounded-lg text-white bg-emerald-600 hover:bg-emerald-500 font-medium transition-colors shadow-lg">Salvar Alterações</button>
+        </form>
+    </div>
+</body>
+</html>

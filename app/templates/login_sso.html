@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login SSO - Backup Manager</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-950 text-gray-100 flex items-center justify-center min-h-screen p-4">
+    <div class="w-full max-w-md">
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-white">Backup Manager</h1>
+            <p class="text-slate-400">Login via SSO (Credenciais de Rede)</p>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="p-3.5 mb-4 rounded-xl text-sm flex items-center gap-2.5 {{ 'bg-red-500/10 text-red-300 border border-red-500/20' if category == 'error' else ('bg-yellow-500/10 text-yellow-300 border border-yellow-500/20' if category == 'warning' else 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20') }}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <div class="glass-card p-8 rounded-2xl">
+            <form method="POST" action="{{ url_for('main.login_sso') }}">
+                <div class="space-y-6">
+                    <div>
+                        <label for="username" class="block text-sm font-medium text-slate-300">Usuário (ex: user@domain.com ou DOMAIN\user)</label>
+                        <div class="mt-1">
+                            <input id="username" name="username" type="text" required class="input-glow w-full">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="password" class="block text-sm font-medium text-slate-300">Senha</label>
+                        <div class="mt-1">
+                            <input id="password" name="password" type="password" required class="input-glow w-full">
+                        </div>
+                    </div>
+
+                    <div>
+                        <button type="submit" class="w-full flex justify-center py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-medium text-white bg-cyan-600 hover:bg-cyan-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-cyan-500 transition-all duration-200">
+                            Entrar
+                        </button>
+                    </div>
+                </div>
+            </form>
+            <div class="mt-6 text-center">
+                <a href="{{ url_for('main.login') }}" class="text-sm text-slate-400 hover:text-cyan-400">Voltar para o login padrão</a>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

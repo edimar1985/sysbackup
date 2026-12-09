@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backup Database Manager</title>
+    <link rel="icon"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2300d26a' stroke-width='2'%3E%3Cellipse cx='12' cy='5' rx='9' ry='3'/%3E%3Cpath d='M3 5v14a9 3 0 0018 0V5'/%3E%3Cpath d='M3 12a9 3 0 0018 0'/%3E%3C/svg%3E"
+        type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
+    <!-- TailwindCSS (utilities only, design tokens override via base.css) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Enterprise fonts: DM Sans (UI) + JetBrains Mono (data/code) -->
+    <link
+        href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet">
+        
+    <!-- CodeMirror for SSMS SQL Console -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/theme/darcula.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/sql/sql.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/hint/show-hint.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/hint/sql-hint.min.js"></script>
+    <!-- CSS base compartilhado -->
+    <!-- CSS base compartilhado — inline para garantir carregamento -->
+    <style>
+/* ============================================================
+   BACKUP DATABASE MANAGER — Enterprise Design System
+   Aesthetic: Industrial Precision Dark (Veeam/Arcserve inspired)
+   ============================================================ */
+
+:root {
+  --color-base: #0d1117;
+  --color-surface: #161b22;
+  --color-surface-2: #1c2128;
+  --color-border: #21262d;
+  --color-border-subtle: #30363d;
+  --color-accent: #00d26a;
+  --color-accent-dim: rgba(0,210,106,0.15);
+  --color-accent-ring: rgba(0,210,106,0.30);
+  --color-blue: #1f6feb;
+  --color-blue-dim: rgba(31,111,235,0.15);
+  --color-success: #3fb950;
+  --color-danger: #f85149;
+  --color-danger-dim: rgba(248,81,73,0.15);
+  --color-warn: #d29922;
+  --color-warn-dim: rgba(210,153,34,0.15);
+  --color-purple: #bc8cff;
+  --color-purple-dim: rgba(188,140,255,0.15);
+  --color-text: #e6edf3;
+  --color-text-muted: #7d8590;
+  --color-text-faint: #484f58;
+  --sidebar-width: 230px;
+  --header-height: 56px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-card: 0 1px 3px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.04);
+  --shadow-lg: 0 8px 32px rgba(0,0,0,0.5);
+  --font-ui: 'DM Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  font-family: var(--font-ui);
+  background: var(--color-base);
+  color: var(--color-text);
+  line-height: 1.5;
+  margin: 0; padding: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Scrollbars — visíveis e estilizadas ─────────────────── */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #0d1117; border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: #3d4451; border-radius: 4px; border: 2px solid #0d1117; }
+::-webkit-scrollbar-thumb:hover { background: #5a6478; }
+/* Firefox — apenas nos elementos que realmente scrollam */
+html, body, [class*="overflow-"], .tab-table-scroll, .restore-backup-list, #appSidebar {
+    scrollbar-width: thin;
+    scrollbar-color: #3d4451 #0d1117;
+}
+
+.font-mono, code, pre, .mono { font-family: var(--font-mono); }
+
+.enterprise-card, .dash-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.glass-card {
+  background: rgba(22,27,34,0.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-lg);
+}
+
+/* â”€â”€ CRITICAL LAYOUT RULES â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+#appHeader {
+  position: fixed !important;
+  top: 0; left: 0; right: 0;
+  height: var(--header-height);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  padding: 0 1.25rem;
+  z-index: 50;
+  gap: 1rem;
+}
+
+#appSidebar {
+  position: fixed !important;
+  top: var(--header-height);
+  left: 0;
+  width: var(--sidebar-width);
+  height: calc(100vh - var(--header-height));
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  z-index: 40;
+}
+
+#mainContent {
+  margin-left: var(--sidebar-width) !important;
+  margin-top: var(--header-height) !important;
+  min-height: calc(100vh - var(--header-height));
+  padding: 1.5rem;
+}
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+
+.nav-group-label {
+  padding: 1rem 1rem 0.375rem;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-faint);
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  padding: 0.5rem 1rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  border: none;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  border-left: 2px solid transparent;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  border-radius: 0;
+  text-decoration: none;
+}
+
+.nav-item:hover {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border-left-color: var(--color-border-subtle);
+}
+
+.nav-item.active {
+  color: var(--color-accent);
+  background: var(--color-accent-dim);
+  border-left-color: var(--color-accent);
+  font-weight: 600;
+}
+
+.nav-item svg { flex-shrink: 0; opacity: 0.7; }
+.nav-item.active svg { opacity: 1; }
+
+.nav-separator { height: 1px; background: var(--color-border); margin: 0.5rem 0; }
+
+/* Tab panels: visibility controlled by JS via .hidden Tailwind class */
+
+.badge {
+  display: inline-flex; align-items: center; gap: 0.25rem;
+  padding: 0.2rem 0.6rem; border-radius: 1rem;
+  font-size: 0.7rem; font-weight: 600;
+  font-family: var(--font-mono); letter-spacing: 0.02em;
+}
+.badge-success { background: var(--color-accent-dim); color: var(--color-success); border: 1px solid rgba(63,185,80,0.3); }
+.badge-danger  { background: var(--color-danger-dim); color: var(--color-danger);  border: 1px solid rgba(248,81,73,0.3); }
+.badge-warn    { background: var(--color-warn-dim);   color: var(--color-warn);    border: 1px solid rgba(210,153,34,0.3); }
+.badge-blue    { background: var(--color-blue-dim);   color: var(--color-blue);    border: 1px solid rgba(31,111,235,0.3); }
+.badge-purple  { background: var(--color-purple-dim); color: var(--color-purple);  border: 1px solid rgba(188,140,255,0.3); }
+.badge-muted   { background: var(--color-surface-2);  color: var(--color-text-muted); border: 1px solid var(--color-border); }
+
+.kpi-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  border-left-width: 3px;
+  padding: 1.25rem 1.5rem;
+  box-shadow: var(--shadow-card);
+}
+.kpi-card--success { border-left-color: var(--color-accent); }
+.kpi-card--danger  { border-left-color: var(--color-danger); }
+.kpi-card--blue    { border-left-color: var(--color-blue); }
+.kpi-card--purple  { border-left-color: var(--color-purple); }
+
+.kpi-card .kpi-label {
+  font-size: 0.6875rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--color-text-muted); margin-bottom: 0.5rem;
+}
+.kpi-card .kpi-value {
+  font-family: var(--font-mono); font-size: 2rem;
+  font-weight: 600; line-height: 1; color: var(--color-text);
+}
+
+.icon-blue   { background: var(--color-blue-dim);   border: 1px solid rgba(31,111,235,0.3); }
+.icon-red    { background: var(--color-danger-dim);  border: 1px solid rgba(248,81,73,0.3); }
+.icon-green  { background: var(--color-accent-dim);  border: 1px solid rgba(0,210,106,0.3); }
+.icon-purple { background: var(--color-purple-dim);  border: 1px solid rgba(188,140,255,0.3); }
+
+.btn-gradient {
+  background: var(--color-accent); color: #0d1117; font-weight: 700;
+  font-family: var(--font-ui); border-radius: var(--radius-sm);
+  transition: filter 0.15s ease, transform 0.1s ease; border: none; cursor: pointer;
+}
+.btn-gradient:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.btn-gradient:active { transform: translateY(0); }
+
+.btn-danger {
+  background: linear-gradient(135deg, #f85149, #da3633); color: #fff;
+  font-weight: 700; border-radius: var(--radius-sm);
+  transition: filter 0.15s ease; cursor: pointer;
+}
+.btn-danger:hover { filter: brightness(1.1); }
+
+.btn-purple {
+  background: linear-gradient(135deg, #bc8cff, #8957e5); color: #fff;
+  font-weight: 700; border-radius: var(--radius-sm);
+  transition: filter 0.15s ease; cursor: pointer;
+}
+.btn-purple:hover { filter: brightness(1.1); }
+
+.input-glow {
+  background: var(--color-base); border: 1px solid var(--color-border-subtle);
+  color: var(--color-text); border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input-glow:focus {
+  outline: none; border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-ring);
+}
+
+select option { background: var(--color-surface); color: var(--color-text); }
+
+.fade-in { animation: fadeIn 0.25s ease-out forwards; }
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+table th {
+  font-size: 0.6875rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+}
+
+@keyframes pulseRed {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(248,81,73,0.5); }
+  50%       { box-shadow: 0 0 0 6px rgba(248,81,73,0); }
+}
+.dr-pulse { animation: pulseRed 2s ease infinite; }
+
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.status-dot--online  { background: var(--color-accent); box-shadow: 0 0 6px var(--color-accent); }
+.status-dot--offline { background: var(--color-danger); }
+.status-dot--warn    { background: var(--color-warn); }
+
+.flash-area { margin-bottom: 1rem; }
+.flash-msg {
+  padding: 0.75rem 1rem; border-radius: 6px; font-size: 0.8125rem;
+  display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem;
+}
+.flash-error  { background: rgba(248,81,73,0.1); border: 1px solid rgba(248,81,73,0.3); color: #f85149; }
+.flash-success{ background: rgba(0,210,106,0.1); border: 1px solid rgba(0,210,106,0.3); color: #3fb950; }
+
+.col-hidden { display: none !important; }
+#column-manager-panel {
+    position: fixed; right: 0; top: 56px; bottom: 0; width: 300px;
+    background: #161b22; border-left: 1px solid #21262d; z-index: 60;
+    transform: translateX(100%); transition: transform 0.3s ease;
+}
+#column-manager-panel.open { transform: translateX(0); }
+
+/* ── Scrollbars visíveis para containers de tabela/lista ── */
+.tab-table-scroll {
+    overflow-x: auto;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #4a5568 #161b22;
+}
+.tab-table-scroll::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+}
+.tab-table-scroll::-webkit-scrollbar-track {
+    background: #161b22;
+    border-radius: 4px;
+}
+.tab-table-scroll::-webkit-scrollbar-thumb {
+    background: #4a5568;
+    border-radius: 4px;
+    border: 2px solid #161b22;
+}
+.tab-table-scroll::-webkit-scrollbar-thumb:hover {
+    background: #00d26a;
+    border-color: #161b22;
+}
+.tab-table-scroll::-webkit-scrollbar-corner {
+    background: #161b22;
+}
+/* Limita altura máxima das listas em painéis laterais para manter proporção */
+.restore-backup-list {
+    max-height: calc(100vh - 320px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #4a5568 #161b22;
+}
+.restore-backup-list::-webkit-scrollbar { width: 9px; }
+.restore-backup-list::-webkit-scrollbar-track { background: #161b22; border-radius: 4px; }
+.restore-backup-list::-webkit-scrollbar-thumb { background: #4a5568; border-radius: 4px; border: 2px solid #161b22; }
+.restore-backup-list::-webkit-scrollbar-thumb:hover { background: #00d26a; }
+
+/* ── Painéis Laterais Minimizáveis e Fixáveis (Dockable Panels) ── */
+.panel-pin-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+.panel-pin-btn.is-pinned {
+    color: #34d399 !important;
+    background: rgba(52, 211, 153, 0.15) !important;
+    border-color: rgba(52, 211, 153, 0.35) !important;
+}
+.panel-pin-btn.is-unpinned {
+    color: #94a3b8 !important;
+    background: transparent !important;
+}
+.panel-pin-btn.is-unpinned:hover {
+    color: #e2e8f0 !important;
+    background: rgba(51, 65, 85, 0.5) !important;
+}
+.panel-pin-btn.is-unpinned .pin-icon {
+    transform: rotate(45deg);
+}
+.panel-pin-btn.is-pinned .pin-icon {
+    transform: rotate(0deg);
+}
+
+.dock-floating-drawer {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    z-index: 40 !important;
+    width: 384px !important;
+    max-width: calc(100% - 1rem) !important;
+    box-shadow: 0 20px 45px -10px rgba(0, 0, 0, 0.8), 0 0 15px rgba(56, 189, 248, 0.15) !important;
+    animation: dockSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+@keyframes dockSlideIn {
+    from {
+        opacity: 0;
+        transform: translateX(-16px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@media (min-width: 1024px) {
+    .panel-trigger-text {
+        writing-mode: vertical-rl;
+        transform: rotate(180deg);
+    }
+}
+    </style>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['DM Sans', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'Consolas', 'monospace'],
+                    },
+                    colors: {
+                        accent: '#00d26a',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Override body for enterprise layout */
+        body {
+            font-family: 'DM Sans', system-ui, sans-serif;
+            background: #0d1117;
+            color: #e6edf3;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Active sidebar nav item highlight */
+        .nav-item.active {
+            color: #00d26a;
+            background: rgba(0, 210, 106, 0.1);
+            border-left-color: #00d26a;
+        }
+
+        /* Content panels */
+        .tab-panel {
+            display: none;
+        }
+
+        .tab-panel.active {
+            display: block;
+        }
+
+        /* Dropdown in sidebar */
+        .sidebar-group-children {
+            overflow: hidden;
+            max-height: 0;
+            transition: max-height 0.25s ease;
+        }
+
+        .sidebar-group-children.open {
+            max-height: 600px;
+        }
+
+        /* Scrollable sidebar */
+        #appSidebar::-webkit-scrollbar {
+            width: 7px;
+        }
+
+        #appSidebar::-webkit-scrollbar-track {
+            background: #0d1117;
+            border-radius: 4px;
+        }
+
+        #appSidebar::-webkit-scrollbar-thumb {
+            background: #3d4451;
+            border-radius: 4px;
+            border: 2px solid #0d1117;
+        }
+
+        #appSidebar::-webkit-scrollbar-thumb:hover {
+            background: #00d26a;
+        }
+
+        /* Alert dot */
+        @keyframes ping {
+
+            75%,
+            100% {
+                transform: scale(2);
+                opacity: 0
+            }
+        }
+
+        .animate-ping {
+            animation: ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
+        }
+
+        /* Flash messages */
+        .flash-area {
+            margin-bottom: 1rem;
+        }
+
+        .flash-msg {
+            padding: 0.75rem 1rem;
+            border-radius: 6px;
+            font-size: 0.8125rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 0.5rem;
+        }
+
+        .flash-error {
+            background: rgba(248, 81, 73, 0.1);
+            border: 1px solid rgba(248, 81, 73, 0.3);
+            color: #f85149;
+        }
+
+        .flash-success {
+            background: rgba(0, 210, 106, 0.1);
+            border: 1px solid rgba(0, 210, 106, 0.3);
+            color: #3fb950;
+        }
+    </style>
+</head>
+
+<body style="margin:0;padding:0;background:#0d1117;">
+
+    <!-- ═══════════════════════════════════════════════════
+         FIXED HEADER
+    ═══════════════════════════════════════════════════ -->
+    <header id="appHeader"
+        style="position:fixed;top:0;left:0;right:0;height:56px;background:#161b22;border-bottom:1px solid #21262d;display:flex;align-items:center;padding:0 1.25rem;z-index:50;gap:1rem;">
+
+        <!-- Logo -->
+        <div style="display:flex;align-items:center;gap:0.625rem;min-width:200px;">
+            <div
+                style="width:32px;height:32px;background:rgba(0,210,106,0.12);border:1px solid rgba(0,210,106,0.3);border-radius:7px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#00d26a" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <ellipse cx="12" cy="5" rx="9" ry="3" />
+                    <path d="M3 5v14a9 3 0 0018 0V5" />
+                    <path d="M3 12a9 3 0 0018 0" />
+                </svg>
+            </div>
+            <span
+                style="font-family:'DM Sans',sans-serif;font-size:0.9375rem;font-weight:700;color:#e6edf3;letter-spacing:-0.01em;">Backup
+                <span style="color:#00d26a;">DB</span> Manager</span>
+        </div>
+
+        <!-- System status + Throttle -->
+        <div style="display:flex;align-items:center;gap:0.75rem;flex:1;">
+            <div
+                style="display:flex;align-items:center;gap:0.375rem;font-family:'JetBrains Mono',monospace;font-size:0.6rem;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#3fb950;">
+                <span
+                    style="width:6px;height:6px;border-radius:50%;background:#00d26a;box-shadow:0 0 6px #00d26a;display:inline-block;"></span>
+                Online
+            </div>
+            <!-- Relógio Digital -->
+            <div id="digitalClock" style="display:flex;align-items:center;gap:0.5rem;font-family:'JetBrains Mono',monospace;font-size:0.7rem;font-weight:600;color:#7d8590;border-left:1px solid #30363d;padding-left:0.75rem;user-select:none;">
+                <span id="clockTime" style="color:#e6edf3;">00:00:00</span>
+                <span id="clockDate" style="font-size:0.6rem;color:#7d8590;text-transform:uppercase;">--/--/----</span>
+            </div>
+            {% if throttle_active %}
+            <div style="display:flex;align-items:center;gap:0.375rem;padding:0.2rem 0.625rem;background:rgba(210,153,34,0.12);border:1px solid rgba(210,153,34,0.3);border-radius:4px;font-family:'JetBrains Mono',monospace;font-size:0.65rem;font-weight:600;color:#d29922;"
+                title="Uploads limitados para economizar banda">
+                <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                THROTTLE: {{ throttle_limit }} MB/s
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- User + Logout -->
+        <div style="display:flex;align-items:center;gap:0.75rem;">
+            <span style="font-size:0.78rem;color:#7d8590;font-weight:500;">{{ current_user.username }}</span>
+            <a href="{{ url_for('main.logout') }}"
+                style="display:flex;align-items:center;gap:0.375rem;padding:0.375rem 0.75rem;background:#21262d;border:1px solid #30363d;border-radius:6px;color:#7d8590;font-size:0.78rem;font-weight:600;text-decoration:none;"
+                onmouseover="this.style.color='#e6edf3';this.style.background='#30363d';"
+                onmouseout="this.style.color='#7d8590';this.style.background='#21262d';">
+                <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                </svg>
+                Sair
+            </a>
+        </div>
+    </header>
+
+    <!-- ═══════════════════════════════════════════════════
+         LEFT SIDEBAR
+    ═══════════════════════════════════════════════════ -->
+    <nav id="appSidebar" style="position:fixed!important;top:56px;left:0;width:230px;height:calc(100vh - 56px);background:#161b22;border-right:1px solid #21262d;display:flex;flex-direction:column;overflow-y:auto;z-index:40;" aria-label="Navegação principal">
+
+        <!-- OPERAÇÕES -->
+        <div class="nav-group-label">Operações</div>
+
+        <button data-tab="dashboard" class="nav-item tab-button" id="nav-dashboard">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="14" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+            </svg>
+            Dashboard
+        </button>
+
+        {% if current_user.can(Permission.EXECUTE_BACKUP) %}
+        <button data-tab="backups" class="nav-item tab-button" id="nav-backups">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+            </svg>
+            Backups
+        </button>
+        {% endif %}
+
+        {% if current_user.can(Permission.EXECUTE_RESTORE) %}
+        <button data-tab="restore" class="nav-item tab-button" id="nav-restore">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            Restore
+        </button>
+        {% endif %}
+
+        {% if current_user.can(Permission.MANAGE_SCHEDULES) %}
+        <button data-tab="schedules" class="nav-item tab-button" id="nav-schedules">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+            Agendamentos
+        </button>
+        {% endif %}
+
+        <a href="{{ url_for('main.backup_report_view') }}" class="nav-item" id="nav-reports" style="text-decoration:none;">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            Relatórios
+        </a>
+
+        <!-- Injeção Dinâmica de Plugins no divisor Operações -->
+        {% for tab in config.get('PLUGIN_TABS', []) %}
+            {% if tab.get('group') == 'Operações' or tab.get('divisor') == 'Operações' %}
+            {% if not tab.admin_only or current_user.is_administrator %}
+            <button data-tab="{{ tab.id }}" class="nav-item tab-button" id="nav-{{ tab.id }}">
+                {{ tab.icon | safe }}
+                {{ tab.name }}
+            </button>
+            {% endif %}
+            {% endif %}
+        {% endfor %}
+
+        <div class="nav-separator"></div>
+
+        <!-- GERENCIAMENTO -->
+        {% if current_user.can(Permission.MANAGE_SERVERS) %}
+        <div class="nav-group-label">Gerenciamento</div>
+        <button data-tab="servers" class="nav-item tab-button" id="nav-servers">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
+            </svg>
+            Servidores
+        </button>
+        {% endif %}
+
+        {% if current_user.is_administrator %}
+        <button data-tab="files" class="nav-item tab-button" id="nav-files">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" />
+            </svg>
+            Arquivos
+        </button>
+
+        <button data-tab="cloudStorage" class="nav-item tab-button" id="nav-cloud">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+            </svg>
+            Cloud Storage
+        </button>
+
+        <!-- ADMINISTRAÇÃO -->
+        <div class="nav-separator"></div>
+        <div class="nav-group-label">Administração</div>
+
+        <a href="{{ url_for('admin.admin_panel') }}" class="nav-item" style="text-decoration:none;">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <circle cx="12" cy="12" r="3" />
+            </svg>
+            Configuração
+        </a>
+        <a href="{{ flower_url }}" target="_blank" class="nav-item" style="text-decoration:none;">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+            Monitoramento
+        </a>
+        <button data-tab="audit" class="nav-item tab-button" id="nav-audit" style="position:relative;">
+            <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+            </svg>
+            Auditoria
+            {% if audit_alerts_count is defined and audit_alerts_count > 0 %}
+            <span id="audit-alert-wrapper" style="margin-left:auto;display:flex;align-items:center;gap:0.25rem;">
+                <span
+                    style="background:rgba(248,81,73,0.15);border:1px solid rgba(248,81,73,0.35);color:#f85149;font-family:'JetBrains Mono',monospace;font-size:0.6rem;font-weight:700;padding:0.1rem 0.4rem;border-radius:10px;">{{
+                    audit_alerts_count }}</span>
+                <button id="ack-audit-btn" style="background:none;border:none;cursor:pointer;color:#7d8590;padding:0;"
+                    title="Marcar como lido">
+                    <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                    </svg>
+                </button>
+            </span>
+            {% endif %}
+        </button>
+
+        <!-- Injeção Dinâmica de Plugins no divisor Administração -->
+        {% for tab in config.get('PLUGIN_TABS', []) %}
+            {% if tab.get('group') == 'Administração' or tab.get('divisor') == 'Administração' %}
+            {% if not tab.admin_only or current_user.is_administrator %}
+            <button data-tab="{{ tab.id }}" class="nav-item tab-button" id="nav-{{ tab.id }}">
+                {{ tab.icon | safe }}
+                {{ tab.name }}
+            </button>
+            {% endif %}
+            {% endif %}
+        {% endfor %}
+
+        <!-- MÓDULOS -->
+        {% set ns = namespace(has_modules=false) %}
+        {% for tab in config.get('PLUGIN_TABS', []) %}
+            {% if tab.get('group') != 'Operações' and tab.get('divisor') != 'Operações' and tab.get('group') != 'Administração' and tab.get('divisor') != 'Administração' %}
+                {% set ns.has_modules = true %}
+            {% endif %}
+        {% endfor %}
+
+        {% if ns.has_modules or config.get('SIDEBAR_MENUS') %}
+        <div class="nav-separator"></div>
+        <div class="nav-group-label">Módulos</div>
+
+        <!-- Injeção Dinâmica de Abas de Plugins -->
+        {% for tab in config.get('PLUGIN_TABS', []) %}
+            {% if tab.get('group') != 'Operações' and tab.get('divisor') != 'Operações' and tab.get('group') != 'Administração' and tab.get('divisor') != 'Administração' %}
+            {% if not tab.admin_only or current_user.is_administrator %}
+            <button data-tab="{{ tab.id }}" class="nav-item tab-button" id="nav-{{ tab.id }}">
+                {{ tab.icon | safe }}
+                {{ tab.name }}
+            </button>
+            {% endif %}
+            {% endif %}
+        {% endfor %}
+
+        <!-- Injeção Dinâmica para Outros Plugins -->
+        {% for menu in config.get('SIDEBAR_MENUS', []) %}
+            {% if not menu.permission or current_user.can(menu.permission) %}
+            <a href="{{ menu.url if menu.url == '#' or menu.url.startswith('http') else url_for(menu.url) }}" class="nav-item" {% if menu.onclick %}onclick="{{ menu.onclick }}"{% endif %}>
+                {% if '<svg' in menu.icon %}
+                    {{ menu.icon | safe }}
+                {% else %}
+                    <i class="{{ menu.icon | default('fas fa-puzzle-piece') }} nav-icon" style="width: 15px; text-align: center;"></i>
+                {% endif %}
+                {{ menu.name }}
+            </a>
+            {% endif %}
+        {% endfor %}
+        
+        {% endif %}
+
+        {% endif %}
+
+        <!-- Spacer + DR Button at bottom -->
+        <div style="flex:1;"></div>
+        <div style="padding:0.75rem;border-top:1px solid #21262d;">
+            <button id="drModeBtn" class="dr-pulse"
+                style="width:100%;display:flex;align-items:center;justify-content:center;gap:0.5rem;padding:0.6rem;background:rgba(248,81,73,0.12);border:1px solid rgba(248,81,73,0.35);border-radius:6px;color:#f85149;font-family:'DM Sans',sans-serif;font-size:0.75rem;font-weight:700;cursor:pointer;letter-spacing:0.02em;"
+                onmouseover="this.style.background='rgba(248,81,73,0.2)'"
+                onmouseout="this.style.background='rgba(248,81,73,0.12)'">
+                <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.3 18c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+                Modo Desastre (DR)
+            </button>
+        </div>
+    </nav>
+
+    <!-- ═══════════════════════════════════════════════════
+         MAIN CONTENT AREA
+    ═══════════════════════════════════════════════════ -->
+    <main id="mainContent" style="margin-left:230px!important;margin-top:56px!important;min-height:calc(100vh - 56px);padding:1.5rem;background:#0d1117;">
+
+        <!-- Flash Messages -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div class="flash-area">
+            {% for category, message in messages %}
+            <div class="flash-msg {{ 'flash-error' if category == 'error' else 'flash-success' }}">
+                <span>{{ message }}</span>
+                <button onclick="this.parentElement.remove()"
+                    style="background:none;border:none;cursor:pointer;color:inherit;font-size:1rem;line-height:1;">&times;</button>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+
+
+        <div id="tabContent" class="py-4">
+            <div id="dashboardTab" data-tab-content class="hidden">
+                {% include 'dashboard.html' %}
+            </div>
+            <div id="backupsTab" data-tab-content class="hidden">
+                {% include '/backups.html' %}
+            </div>
+            {% if current_user.can(Permission.EXECUTE_RESTORE) %}
+            <div id="restoreTab" data-tab-content class="hidden">
+                {% include '/restore.html' %}
+            </div>
+            {% endif %}
+            <div id="schedulesTab" data-tab-content class="hidden">
+                {% include '/schedules.html' %}
+            </div>
+            <div id="serversTab" data-tab-content class="hidden">
+                {% include '/servers.html' %}
+            </div>
+            {% if current_user.is_administrator %}
+            <div id="auditTab" data-tab-content class="hidden">
+                {% include '/audit.html' %}
+            </div>
+            {% endif %}
+
+            {% if current_user.is_administrator %}
+            <div id="cloudStorageTab" data-tab-content class="hidden">
+                {% include '/cloud_storage.html' %}
+            </div>
+            {% endif %}
+
+            {% if current_user.is_administrator %}
+            <div id="filesTab" data-tab-content class="hidden">
+                {% include '/files.html' %}
+            </div>
+            {% endif %}
+
+            <!-- Injeção Dinâmica de Conteúdo das Abas de Plugins -->
+            {% for tab in config.get('PLUGIN_TABS', []) %}
+                {% if not tab.admin_only or current_user.is_administrator %}
+                <div id="{{ tab.id }}Tab" data-tab-content class="hidden">
+                    {% include tab.template ignore missing %}
+                </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+
+        <!-- Modal para Análise da IA -->
+        <div id="ai-analysis-modal"
+            class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center p-4">
+            <div class="bg-slate-800/80 rounded-xl shadow-2xl border border-emerald-600 max-w-3xl w-full p-6 relative">
+                <button id="close-ai-modal"
+                    class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
+                <h2 class="text-xl font-bold text-cyan-400 mb-4 flex items-center">
+                    <span class="inline-block mr-2">✨</span>Análise da IA ({{ ai_provider }})
+                </h2>
+                <div id="ai-analysis-content"
+                    class="prose prose-sm prose-invert max-w-none bg-slate-950/60 text-slate-200 p-6 rounded-lg max-h-[70vh] overflow-y-auto border border-slate-700/50 shadow-inner font-mono">
+                    <!-- Conteúdo da análise será inserido aqui -->
+                </div>
+                <div id="ai-analysis-loader" class="hidden text-center p-8">
+                    <svg class="animate-spin h-8 w-8 text-cyan-400 mx-auto" xmlns="http://www.w3.org/2000/svg"
+                        fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4">
+                        </circle>
+                        <path class="opacity-75" fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                        </path>
+                    </svg>
+                    <p class="mt-2 text-slate-400">Analisando o log... Isso pode levar alguns segundos.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal de Otimização (IA) -->
+        <div id="optimization-modal"
+            class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center p-4">
+            <div
+                class="bg-slate-800/80 rounded-xl shadow-2xl border border-blue-600 max-w-4xl w-full p-6 relative max-h-[90vh] flex flex-col">
+                <button id="close-optimization-modal"
+                    class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
+                <h2 class="text-2xl font-bold text-blue-400 mb-2 flex items-center gap-2">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                    </svg>
+                    Consultor de Infraestrutura (IA)
+                </h2>
+                <p class="text-slate-400 text-sm mb-6">Servidor: <span id="opt-server-name"
+                        class="font-semibold text-white"></span></p>
+
+                <div class="flex space-x-4 mb-4 border-b border-slate-700/30 pb-2">
+                    <button
+                        class="opt-tab-btn px-4 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white transition-colors"
+                        data-action="sizing">Sizing (Migração)</button>
+                    <button
+                        class="opt-tab-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors"
+                        data-action="tuning">Tuning (Config)</button>
+                    <button
+                        class="opt-tab-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors"
+                        data-action="backup">Janela de Backup</button>
+                    <button
+                        class="opt-tab-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors"
+                        data-action="retention">Retenção (GFS)</button>
+                </div>
+
+                <div id="opt-content-area"
+                    class="prose prose-sm prose-invert flex-grow overflow-y-auto bg-slate-950/60 rounded-lg p-6 border border-slate-700/50 max-w-none font-mono text-slate-200 shadow-inner">
+                    <div class="text-center text-slate-500 mt-10">Selecione uma opção acima para iniciar a análise.
+                    </div>
+                </div>
+
+                <div id="opt-loading"
+                    class="hidden absolute inset-0 bg-gray-900/80 flex items-center justify-center rounded-xl z-10">
+                    <div class="text-center">
+                        <svg class="animate-spin h-10 w-10 text-blue-500 mx-auto mb-3"
+                            xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4">
+                            </circle>
+                            <path class="opacity-75" fill="currentColor"
+                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                            </path>
+                        </svg>
+                        <p class="text-blue-400 font-medium">A IA está analisando os dados...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal de DR Playbook (Modo Desastre) -->
+        <div id="dr-playbook-modal"
+            class="hidden fixed inset-0 bg-gray-900 bg-opacity-90 z-50 flex items-center justify-center p-4">
+            <div
+                class="bg-slate-800/80 rounded-xl shadow-2xl border-2 border-red-600 max-w-4xl w-full p-6 relative max-h-[90vh] flex flex-col">
+                <button id="close-dr-modal"
+                    class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
+                <h2 class="text-2xl font-bold text-red-500 mb-2 flex items-center gap-2">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.3 18c-.77 1.333.192 3 1.732 3z">
+                        </path>
+                    </svg>
+                    Assistente de Recuperação de Desastres
+                </h2>
+                <p class="text-slate-400 text-sm mb-4">Selecione o servidor afetado para gerar um Playbook de
+                    recuperação
+                    imediata.</p>
+
+                <div class="flex gap-4 mb-4">
+                    <select id="dr-server-select"
+                        class="flex-grow bg-slate-800/80 border border-slate-600/50 rounded px-3 py-2 text-white focus:ring-red-500 focus:border-red-500">
+                        <option value="" disabled selected>Selecione o servidor...</option>
+                    </select>
+                    <button id="generate-dr-btn"
+                        class="btn-danger text-white px-6 py-2 rounded font-bold shadow-lg transition-colors">Gerar
+                        Playbook</button>
+                </div>
+
+                <div id="dr-snapshot-container" class="hidden mb-4 p-3 bg-slate-900/40 rounded-lg border border-slate-700/30 flex flex-col gap-2">
+                    <div class="flex justify-between items-center gap-4">
+                        <label class="text-xs font-bold text-slate-400 whitespace-nowrap">Snapshot de Configuração:</label>
+                        <select id="dr-snapshot-select" class="flex-grow bg-slate-800 text-xs border border-slate-600 rounded px-2 py-1 text-white focus:ring-red-500">
+                            <option value="">Carregando...</option>
+                        </select>
+                    </div>
+                    <div id="dr-snapshot-summary" class="text-xs text-slate-300 grid grid-cols-4 gap-2 pt-2 border-t border-slate-800/60 font-mono">
+                    </div>
+                </div>
+
+                <div id="dr-content"
+                    class="prose prose-sm prose-invert flex-grow overflow-y-auto bg-slate-950/60 rounded-lg p-6 border border-slate-700/50 max-w-none font-mono text-slate-200 shadow-inner hidden">
+                </div>
+            </div>
+        </div>
+
+        <!-- Column Manager Panel -->
+        <div id="column-manager-panel" class="shadow-2xl">
+            <div class="p-4 border-b border-slate-700/50 flex justify-between items-center bg-slate-800/50">
+                <h3 class="text-sm font-bold text-slate-200">Configurar Colunas</h3>
+                <button id="close-col-manager" class="text-slate-400 hover:text-white">&times;</button>
+            </div>
+            <div id="column-list" class="p-4 space-y-2 overflow-y-auto h-[calc(100%-60px)]">
+                <!-- Checkboxes go here -->
+            </div>
+        </div>
+
+        <!-- Injeção Dinâmica de Widgets Flutuantes de Plugins -->
+        {% for widget in config.get('PLUGIN_WIDGETS', []) %}
+            {% include widget ignore missing %}
+        {% endfor %}
+
+        <!-- Toast Notification Container -->
+        <div id="toast-container" class="fixed top-5 right-5 z-50 space-y-2"></div>
+
+        <script id="jinja-data" type="application/json">
+            {
+                "servers": {{ servers | default({}, true) | tojson | safe }},
+                "backups": {{ backups | default([], true) | tojson | safe }},
+                "restores": {{ restores | default([], true) | tojson | safe }},
+                "schedules": {{ schedules | default([], true) | tojson | safe }},
+                "migrations": {{ migrations | default([], true) | tojson | safe }},
+                "auditLogs": {{ audit_logs | default([], true) | tojson | safe }},
+                "chatLogs": {{ chat_logs | default([], true) | tojson | safe }},
+                "tableExports": {{ table_exports | default([], true) | tojson | safe }},
+                "cloudStorages": {{ cloud_storages | default([], true) | tojson | safe }},
+                "maskingPolicies": {{ masking_policies | default([], true) | tojson | safe }},
+                "activeExplorers": {{ active_explorers | default([], true) | tojson | safe }},
+                "urls": { "addServer": "{{ url_for('main.add_server') }}" },
+                "dashboard": {
+                    "labels": {{ dashboard_labels | default([], true) | tojson | safe }},
+                    "data": {{ dashboard_data | default([], true) | tojson | safe }},
+                    "lineDatasets": {{ dashboard_line_datasets | default([], true) | tojson | safe }},
+                    "unit": "{{ dashboard_unit | default('', true) }}",
+                    "keys": {{ dashboard_keys | default([], true) | tojson | safe }}
+                },
+                "alerts": {
+                    "failuresToday": {{ failures_today if failures_today is defined else 0 }},
+                    "auditCount": {{ audit_alerts_count if audit_alerts_count is defined else 0 }},
+                    "latestTimestamp": "{{ latest_alert_timestamp if latest_alert_timestamp else '' }}"
+                }
+                ,"aiProvider": "{{ ai_provider | default('Gemini', true) }}"
+            }
+        </script>
+        <script>
+            // Relógio Digital no Header
+            function updateClock() {
+                const now = new Date();
+                const timeEl = document.getElementById('clockTime');
+                const dateEl = document.getElementById('clockDate');
+                if (timeEl && dateEl) {
+                    const hours = String(now.getHours()).padStart(2, '0');
+                    const minutes = String(now.getMinutes()).padStart(2, '0');
+                    const seconds = String(now.getSeconds()).padStart(2, '0');
+                    timeEl.textContent = `${hours}:${minutes}:${seconds}`;
+                    
+                    const day = String(now.getDate()).padStart(2, '0');
+                    const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+                    const month = months[now.getMonth()];
+                    const year = now.getFullYear();
+                    dateEl.textContent = `${day} ${month} ${year}`;
+                }
+            }
+            setInterval(updateClock, 1000);
+            document.addEventListener('DOMContentLoaded', updateClock);
+
+            window.jinjaData = JSON.parse(document.getElementById('jinja-data').textContent);
+            
+            // Preenche as globais esperadas pelos arquivos .js isolados
+            window.serversData = window.jinjaData.servers;
+            window.backupsData = window.jinjaData.backups;
+            window.restoresData = window.jinjaData.restores;
+            window.schedulesData = window.jinjaData.schedules;
+            window.migrationsData = window.jinjaData.migrations;
+            window.auditLogsData = window.jinjaData.auditLogs;
+            window.chatLogsData = window.jinjaData.chatLogs;
+            window.tableExportsData = window.jinjaData.tableExports;
+            window.cloudStoragesData = window.jinjaData.cloudStorages;
+            window.maskingPoliciesData = window.jinjaData.maskingPolicies;
+            window.activeExplorersData = window.jinjaData.activeExplorers;
+
+            // Templates de URL dinâmicos (Flask url_for) para rotas de IA
+            window.AI_ANALYZE_URL_TEMPLATE = "{{ url_for('ai.analyze_log', task_type='TASK_TYPE', task_id=999999) }}".replace('999999', 'TASK_ID');
+            window.AI_POSTGRES_TUNING_URL_TEMPLATE = "{{ url_for('ai.suggest_postgres_tuning', server_id='SERVER_ID') }}";
+            window.AI_BACKUP_WINDOW_URL_TEMPLATE = "{{ url_for('ai.suggest_backup_window', server_id='SERVER_ID') }}";
+            window.AI_MASKING_RULES_URL_TEMPLATE = "{{ url_for('ai.suggest_masking_rules', server_id='SERVER_ID', db_name='DB_NAME', schema_name='SCHEMA_NAME') }}";
+            window.AI_CLOUD_COST_URL_TEMPLATE = "{{ url_for('ai.suggest_cloud_cost_optimization', storage_id=999999) }}".replace('999999', 'STORAGE_ID');
+            window.AI_MIGRATION_SIZING_URL_TEMPLATE = "{{ url_for('ai.suggest_migration_sizing', server_id='SERVER_ID') }}";
+            window.AI_GFS_POLICY_URL_TEMPLATE = "{{ url_for('ai.suggest_gfs_policy', server_id='SERVER_ID') }}";
+            window.AI_DR_PLAYBOOK_URL_TEMPLATE = "{{ url_for('ai.generate_dr_playbook') }}";
+
+            // Templates de URL dinâmicos para rotas de Backups e Restores
+            window.BACKUPS_DELETE_URL_TEMPLATE = "{{ url_for('backups.delete_backup', backup_id=999999) }}".replace('999999', 'BACKUP_ID');
+            window.BACKUPS_RETRY_URL_TEMPLATE = "{{ url_for('backups.retry_backup', backup_id=999999) }}".replace('999999', 'BACKUP_ID');
+            window.BACKUPS_CREATE_URL = "{{ url_for('backups.create_backup') }}";
+            window.RESTORES_RETRY_URL_TEMPLATE = "{{ url_for('restores.retry_restore', restore_id=999999) }}".replace('999999', 'RESTORE_ID');
+            window.BACKUPS_CANCEL_URL_TEMPLATE = "{{ url_for('backups.cancel_backup', backup_id=999999) }}".replace('999999', 'BACKUP_ID');
+        </script>
+    <!-- Scripts Modulares -->
+    <script src="{{ url_for('static', filename='js/common.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}?v=3.2" defer></script>
+    <script src="{{ url_for('static', filename='js/servers.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/schedules.js') }}?v=3" defer></script>
+    <script src="{{ url_for('static', filename='js/backups.js') }}?v=4.7" defer></script>
+    <script src="{{ url_for('static', filename='js/storage.js') }}?v=2.0" defer></script>
+    <!-- Carrega audit.js se você tiver extraído a lógica da tabela dele -->
+    <!-- <script src="{{ url_for('static', filename='js/audit.js') }}" defer></script> -->
+    {% include 'dashboard_telemetry_script.html' %}
+    </main>
+</body>
+
+</html>

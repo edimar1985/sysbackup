@@ -1,0 +1,361 @@
+<div id="backup-layout-wrapper" class="relative flex flex-col lg:flex-row gap-6 items-start">
+    <!-- Backdrop para fechamento no modo flutuante/desafixado -->
+    <div id="backup-panel-backdrop" class="hidden fixed inset-0 bg-black/60 z-30 backdrop-blur-[2px]"></div>
+
+    <!-- Barra lateral recolhida (Trigger Desktop) -->
+    <div id="backup-collapsed-trigger" class="hidden lg:flex flex-col items-center py-4 px-2 bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 hover:border-emerald-500/50 rounded-xl cursor-pointer shadow-lg transition-all group sticky top-20 self-start z-20 flex-shrink-0" title="Expandir Novo Backup">
+        <div class="p-1 rounded text-emerald-400 group-hover:translate-x-0.5 transition-transform mb-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+        </div>
+        <div class="text-slate-400 group-hover:text-emerald-400 mb-3">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+        </div>
+        <span class="panel-trigger-text text-xs font-semibold text-slate-300 group-hover:text-white tracking-wider whitespace-nowrap select-none">
+            Novo Backup
+        </span>
+    </div>
+
+    <!-- Barra horizontal recolhida (Trigger Mobile) -->
+    <div id="backup-collapsed-mobile-trigger" class="w-full flex lg:hidden items-center justify-between py-2.5 px-4 bg-slate-800 border border-slate-700 rounded-lg cursor-pointer text-sm text-emerald-400 font-semibold mb-2 hover:bg-slate-700 hidden">
+        <span class="flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+            Abrir Novo Backup
+        </span>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+    </div>
+
+    <!-- Form Card Panel -->
+    <div id="backup-form-panel" class="w-full lg:w-80 xl:w-96 flex-shrink-0 transition-all duration-300">
+        <div class="enterprise-card p-6 sticky top-20 shadow-xl" style="max-height: calc(100vh - 96px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #4a5568 #161b22;">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-emerald-400 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+                    Novo Backup
+                </h3>
+                <div class="flex items-center gap-1">
+                    <button type="button" id="backup-pin-btn" class="panel-pin-btn p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-all" title="Fixar / Desafixar painel">
+                        <svg class="w-4 h-4 pin-icon transition-transform duration-200" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M16 4h1a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-1v4l2 3v2h-6v6l-1 1-1-1v-6H5v-2l2-3V7H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h1l1-2h8l1 2z"/>
+                        </svg>
+                    </button>
+                    <button type="button" id="backup-collapse-btn" class="p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-colors" title="Minimizar painel lateral">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+                    </button>
+                </div>
+            </div>
+            <form id="backupForm" class="space-y-4">
+                <!-- Server -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Servidor de Origem</label>
+                    <select name="server_origem" id="bkp_server_origem" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" required>
+                        <option value="" disabled selected>Selecione...</option>
+                        {% for id, s in servers.items() %}
+                        <option value="{{ id }}">{{ s.name }} ({{ s.host }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Database -->
+                <div id="bkp_db_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Banco de Dados</label>
+                    <select name="db_origem" id="bkp_db_origem" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" required disabled>
+                        <option value="" disabled selected>Selecione um servidor</option>
+                    </select>
+                    <div id="bkp_physical_db_info" class="hidden mt-1 p-2 bg-amber-900/30 border border-amber-700/50 rounded text-xs text-amber-200">
+                        Backup físico copia o <strong>cluster inteiro</strong>. Seleção de banco não se aplica.
+                    </div>
+                </div>
+
+                <!-- Tipo de Backup -->
+                <div id="bkp_backup_type_div" class="hidden">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Tipo de Backup</label>
+                    <select name="backup_type" id="bkp_backup_type" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="full" selected>Full (Completo)</option>
+                        <option value="diff">Diferencial (Baseado no último Full)</option>
+                        <option value="incr">Incremental (Baseado no último Backup)</option>
+                    </select>
+                </div>
+
+                <!-- Mode (Postgres/MySQL) -->
+                <div id="bkp_mode_div" class="hidden">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Modo de Backup</label>
+                    <div class="flex flex-col gap-2">
+                        <label class="flex items-center p-2 border border-slate-700 rounded hover:bg-slate-800/50 cursor-pointer">
+                            <input type="radio" name="mode" value="logical" class="text-emerald-500 focus:ring-emerald-500" checked>
+                            <span class="ml-2 text-sm text-slate-300">Lógico (pg_dump)</span>
+                        </label>
+                        <label class="flex items-center p-2 border border-slate-700 rounded hover:bg-slate-800/50 cursor-pointer">
+                            <input type="radio" name="mode" value="physical" class="text-emerald-500 focus:ring-emerald-500">
+                            <span class="ml-2 text-sm text-slate-300">Físico (Cluster)</span>
+                        </label>
+                        <label class="flex items-center p-2 border border-slate-700 rounded hover:bg-slate-800/50 cursor-pointer">
+                            <input type="radio" name="mode" value="wal" class="text-emerald-500 focus:ring-emerald-500">
+                            <span class="ml-2 text-sm text-slate-300">Archive (WAL)</span>
+                        </label>
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-1">Físico copia todo o cluster. WAL coleta logs de transação.</p>
+                </div>
+
+                <!-- Mode (SQL Server) -->
+                <div id="bkp_mode_sql_div" class="hidden">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Modo de Backup</label>
+                    <div class="flex flex-col gap-2">
+                        <label class="flex items-center p-2 border border-slate-700 rounded hover:bg-slate-800/50 cursor-pointer">
+                            <input type="radio" name="sql_mode" value="full" class="text-blue-500 focus:ring-blue-500" checked>
+                            <span class="ml-2 text-sm text-slate-300">Full (Completo)</span>
+                        </label>
+                        <label class="flex items-center p-2 border border-slate-700 rounded hover:bg-slate-800/50 cursor-pointer">
+                            <input type="radio" name="sql_mode" value="diff" class="text-yellow-500 focus:ring-yellow-500">
+                            <span class="ml-2 text-sm text-slate-300">Diferencial</span>
+                        </label>
+                        <label class="flex items-center p-2 border border-slate-700 rounded hover:bg-slate-800/50 cursor-pointer">
+                            <input type="radio" name="sql_mode" value="log" class="text-slate-400 focus:ring-slate-500">
+                            <span class="ml-2 text-sm text-slate-300">Transaction Log</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Tipo de Backup (Postgres Physical) -->
+                <div id="bkp_backup_type_div" class="hidden mt-4">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Estratégia de Backup Físico</label>
+                    <select name="backup_type" id="bkp_backup_type" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white focus:ring-emerald-500 text-sm">
+                        <option value="full" selected>Full (Completo)</option>
+                        <option value="incr">Incremental (Requer PG17+ e Backup Full anterior)</option>
+                    </select>
+                </div>
+
+                <!-- Parallelism -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Nível de Paralelismo</label>
+                    <input type="number" name="parallelism" value="1" min="1" max="16" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                    <p class="text-[10px] text-slate-500 mt-1">Threads simultâneas (apenas Lógico/Directory).</p>
+                </div>
+
+                <!-- Lock Wait Timeout (Postgres Logical) -->
+                <div id="bkp_lock_wait_timeout_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Tempo Limite de Lock (ms)</label>
+                    <input type="text" name="lock_wait_timeout" id="bkp_lock_wait_timeout" placeholder="Padrão do sistema (ou 0 para ilimitado)" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                    <p class="text-[10px] text-slate-500 mt-1">Tempo que o pg_dump aguarda locks em tabelas ativas (0 = aguardar indefinidamente).</p>
+                </div>
+
+                <!-- Compression -->
+                <div id="bkp_compression_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Compressão</label>
+                    <select name="compression" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="gzip" selected>Gzip (Padrão)</option>
+                        <option value="zstd">ZSTD (Alta Performance)</option>
+                        <option value="none">Sem Compressão</option>
+                    </select>
+                </div>
+
+                <!-- Cloud Storage -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Enviar para Nuvem</label>
+                    <select name="cloud_storage_id" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="">Apenas Local</option>
+                        {% for cs in cloud_storages %}
+                        <option value="{{ cs.id }}">{{ cs.name }} ({{ cs.provider }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Options Checkboxes -->
+                <div class="space-y-2 pt-2 border-t border-slate-700/50">
+                    <div id="bkp_encryption_div">
+                        <label class="flex items-center">
+                            <input type="checkbox" name="encryption_enabled" class="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-700 border-slate-600">
+                            <span class="ml-2 text-sm text-slate-300">Habilitar Criptografia</span>
+                        </label>
+                    </div>
+                    <div id="bkp_dedup_div">
+                        <label class="flex items-center">
+                            <input type="checkbox" name="deduplication_enabled" class="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-700 border-slate-600">
+                            <span class="ml-2 text-sm text-slate-300">Deduplicação (Restic)</span>
+                        </label>
+                    </div>
+                    <div>
+                        <label class="flex items-center">
+                            <input type="checkbox" name="verify_backup" class="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-700 border-slate-600">
+                            <span class="ml-2 text-sm text-slate-300">Verificar Integridade</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="flex gap-2 pt-4">
+                    <button type="submit" id="generateBackupBtn" class="flex-1 btn-gradient py-2 px-4 text-white rounded shadow-lg transition-transform transform hover:-translate-y-0.5">Gerar Backup</button>
+                    <button type="button" id="clearFormBtn" class="px-3 py-2 border border-slate-600 text-slate-400 rounded hover:bg-slate-700 transition-colors">Limpar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- List Card (Histórico de Backups Maximizado) -->
+    <div id="backup-content-panel" class="flex-1 min-w-0 w-full transition-all duration-300">
+        <div class="enterprise-card p-6 h-full flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold text-slate-200">Histórico de Backups</h3>
+                <div class="flex flex-wrap items-center gap-2">
+                    <select id="backup-server-filter" class="bg-slate-800/50 border border-slate-700 rounded px-3 py-1 text-sm text-slate-300 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="all">Todos os Servidores</option>
+                        {% for id, s in servers.items() %}
+                        <option value="{{ id }}">{{ s.name }} ({{ s.host }})</option>
+                        {% endfor %}
+                    </select>
+                    <select id="backup-mode-filter" class="bg-slate-800/50 border border-slate-700 rounded px-3 py-1 text-sm text-slate-300 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="all">Todos os Tipos</option>
+                        <option value="logical">Lógico</option>
+                        <option value="physical">Físico</option>
+                        <option value="wal">WAL</option>
+                    </select>
+                    <select id="backup-status-filter" class="bg-slate-800/50 border border-slate-700 rounded px-3 py-1 text-sm text-slate-300 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="all">Todos os Status</option>
+                        <option value="pending">Pendentes</option>
+                        <option value="running">Em Execução</option>
+                        <option value="success">Concluídos</option>
+                        <option value="failed">Falhos</option>
+                    </select>
+                    <a href="{{ url_for('main.backup_report_view') }}" class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 text-white rounded text-xs flex items-center gap-1.5 font-semibold shadow transition-all" title="Visualizar e Exportar Relatório Diário D-1 em PDF">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        Relatório D-1 (PDF)
+                    </a>
+                    <button onclick="openColumnManager('backupsTable', ['Data', 'Status', 'Servidor', 'Banco', 'Modo', 'Arquivo', 'Tamanho', 'Duração', 'Log', 'Ações'])" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded border border-slate-600 text-xs flex items-center gap-1"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 00-2-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"></path></svg> Colunas</button>
+                    <input type="text" id="backup-search" placeholder="Buscar..." class="bg-slate-800/50 border border-slate-700 rounded px-3 py-1 text-sm text-slate-300 focus:ring-emerald-500 focus:border-emerald-500">
+                </div>
+            </div>
+            <div class="tab-table-scroll flex-grow" style="max-height: calc(100vh - 260px);">
+                <!-- Agrupador: Backups Agendados por Servidor -->
+                <div id="scheduled-backups-groups" class="mb-4">
+                    <h4 class="text-sm font-semibold text-slate-300 mb-2">Backups Agendados por Servidor</h4>
+                    <div id="groupsContainer" class="space-y-2">
+                        <!-- Groups rendered by JS -->
+                    </div>
+                </div>
+
+                <table class="min-w-full divide-y divide-slate-700/50 table-fixed" id="backupsTable">
+                    <thead class="bg-slate-800/60">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Data</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Servidor</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Banco</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Modo</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Arquivo</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Tamanho</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Duração</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Log</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-700/50 bg-transparent">
+                        <!-- Populated via JS -->
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Paginação -->
+            <div class="mt-4 flex items-center justify-between border-t border-slate-700/50 pt-4">
+                <div class="text-xs text-slate-500" id="backups-stats">Mostrando 0 backups</div>
+                <div class="flex gap-1" id="backups-pagination">
+                </div>
+            </div>
+        </div>
+                <script>
+                document.addEventListener('DOMContentLoaded', function(){
+                    const serverSelect = document.getElementById('bkp_server_origem');
+                    const dbSelect = document.getElementById('bkp_db_origem');
+                    let abortController = null;
+
+                    async function loadDbsForServer(serverId){
+                        dbSelect.innerHTML = '<option value="" disabled selected>Carregando bases...</option>';
+                        dbSelect.disabled = true;
+                        if(!serverId){
+                            dbSelect.innerHTML = '<option value="" disabled selected>Selecione um servidor</option>';
+                            return;
+                        }
+
+                        if(abortController){
+                            try{ abortController.abort(); }catch(e){}
+                        }
+                        abortController = new AbortController();
+
+                        try{
+                            const resp = await fetch(`/api/databases/${encodeURIComponent(serverId)}`, { signal: abortController.signal });
+                            const data = await resp.json();
+                            if(data.error){
+                                dbSelect.innerHTML = '<option value="" disabled selected>Erro ao carregar</option>';
+                                console.warn('Erro ao carregar DBs:', data.error);
+                                return;
+                            }
+                            const frag = document.createDocumentFragment();
+                            const placeholder = document.createElement('option');
+                            placeholder.value = '';
+                            placeholder.disabled = true;
+                            placeholder.selected = true;
+                            placeholder.textContent = 'Selecione a Base';
+                            frag.appendChild(placeholder);
+
+                            data.forEach(d => {
+                                const opt = document.createElement('option');
+                                opt.value = d;
+                                opt.textContent = d;
+                                frag.appendChild(opt);
+                            });
+                            dbSelect.innerHTML = '';
+                            dbSelect.appendChild(frag);
+                            dbSelect.disabled = false;
+                        }catch(err){
+                            if(err.name === 'AbortError') return;
+                            console.error('Erro ao buscar databases:', err);
+                            dbSelect.innerHTML = '<option value="" disabled selected>Erro de comunicação</option>';
+                        }
+                    }
+
+                    if(serverSelect){
+                        serverSelect.addEventListener('change', (e) => {
+                            const sid = e.target.value;
+                            try{ console.debug('backups: server selected', sid); }catch(_){}
+                            const currentMode = document.querySelector('input[name="mode"]:checked');
+                            const isPhysical = currentMode && (currentMode.value === 'physical' || currentMode.value === 'wal');
+                            if (!isPhysical) loadDbsForServer(sid);
+                        });
+                    }
+
+                    // Reage à mudança de modo (lógico/físico/wal)
+                    function applyModeToDbField() {
+                        const modeInput = document.querySelector('input[name="mode"]:checked');
+                        const dbSelect = document.getElementById('bkp_db_origem');
+                        const dbInfo = document.getElementById('bkp_physical_db_info');
+                        if (!modeInput || !dbSelect) return;
+
+                        const isPhysical = modeInput.value === 'physical' || modeInput.value === 'wal';
+
+                        if (isPhysical) {
+                            // Desabilita e fixa o valor como FULL_CLUSTER
+                            dbSelect.innerHTML = '<option value="FULL_CLUSTER" selected>FULL_CLUSTER (Cluster Completo)</option>';
+                            dbSelect.disabled = true;
+                            dbSelect.required = false;
+                            dbInfo.classList.remove('hidden');
+                        } else {
+                            // Restaura o comportamento normal
+                            dbSelect.required = true;
+                            dbInfo.classList.add('hidden');
+                            // Recarrega os bancos se já houver servidor selecionado
+                            const sid = serverSelect ? serverSelect.value : null;
+                            if (sid) {
+                                loadDbsForServer(sid);
+                            } else {
+                                dbSelect.innerHTML = '<option value="" disabled selected>Selecione um servidor</option>';
+                                dbSelect.disabled = true;
+                            }
+                        }
+                    }
+
+                    // Escuta mudanças nos radio buttons de modo
+                    document.querySelectorAll('input[name="mode"]').forEach(radio => {
+                        radio.addEventListener('change', applyModeToDbField);
+                    });
+                });
+                </script>
+    </div>
+</div>

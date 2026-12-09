@@ -1,0 +1,371 @@
+<div id="restore-layout-wrapper" class="relative flex flex-col lg:flex-row gap-6 items-start">
+    <!-- Backdrop para fechamento no modo flutuante/desafixado -->
+    <div id="restore-panel-backdrop" class="hidden fixed inset-0 bg-black/60 z-30 backdrop-blur-[2px]"></div>
+
+    <!-- Barra lateral recolhida (Trigger Desktop) -->
+    <div id="restore-collapsed-trigger" class="hidden lg:flex flex-col items-center py-4 px-2 bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 hover:border-emerald-500/50 rounded-xl cursor-pointer shadow-lg transition-all group sticky top-20 self-start z-20 flex-shrink-0" title="Expandir Iniciar Restore">
+        <div class="p-1 rounded text-emerald-400 group-hover:translate-x-0.5 transition-transform mb-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+        </div>
+        <div class="text-slate-400 group-hover:text-emerald-400 mb-3">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        </div>
+        <span class="panel-trigger-text text-xs font-semibold text-slate-300 group-hover:text-white tracking-wider whitespace-nowrap select-none">
+            Iniciar Restore
+        </span>
+    </div>
+
+    <!-- Barra horizontal recolhida (Trigger Mobile) -->
+    <div id="restore-collapsed-mobile-trigger" class="w-full flex lg:hidden items-center justify-between py-2.5 px-4 bg-slate-800 border border-slate-700 rounded-lg cursor-pointer text-sm text-emerald-400 font-semibold mb-2 hover:bg-slate-700 hidden">
+        <span class="flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            Abrir Iniciar Restore
+        </span>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+    </div>
+
+    <!-- Form Card Panel -->
+    <div id="restore-form-panel" class="w-full lg:w-80 xl:w-96 flex-shrink-0 transition-all duration-300">
+        <div class="enterprise-card p-6 sticky top-20 shadow-xl" style="max-height: calc(100vh - 96px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #4a5568 #161b22;">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-emerald-400 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    Iniciar Restore
+                </h3>
+                <div class="flex items-center gap-1">
+                    <button type="button" id="restore-pin-btn" class="panel-pin-btn p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-all" title="Fixar / Desafixar painel">
+                        <svg class="w-4 h-4 pin-icon transition-transform duration-200" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M16 4h1a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-1v4l2 3v2h-6v6l-1 1-1-1v-6H5v-2l2-3V7H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h1l1-2h8l1 2z"/>
+                        </svg>
+                    </button>
+                    <button type="button" id="restore-collapse-btn" class="p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-colors" title="Minimizar painel lateral">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Tabs: Arquivo vs Restic -->
+            <div class="flex space-x-4 mb-4 border-b border-slate-700/50 pb-2">
+                <button id="tab-source-file" class="text-sm font-bold text-cyan-400 border-b-2 border-emerald-400 pb-1 transition-colors">Arquivo Local / Nuvem</button>
+                <button id="tab-source-restic" class="text-sm font-medium text-slate-400 hover:text-slate-200 pb-1 transition-colors">Repositório Restic</button>
+            </div>
+
+            <form id="restoreForm" class="space-y-4" onsubmit="return false;">
+                <!-- Hidden Inputs -->
+                <input type="hidden" name="client_timezone_offset" id="client_timezone_offset">
+                <input type="hidden" name="backup_path" id="hidden_backup_path">
+                <input type="hidden" name="restic_snapshot_id" id="hidden_restic_snapshot_id">
+                <input type="hidden" name="move_files_json" id="move_files_json">
+                <input type="hidden" name="restore_destination_mode" id="restore_destination_mode" value="remote">
+
+                <!-- Modo de Destino -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-2">Destino do Restore</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" id="btn_mode_remote" onclick="setRestoreMode('remote')"
+                            class="flex flex-col items-center gap-1 p-3 rounded-lg border-2 border-emerald-500 bg-emerald-500/10 text-emerald-400 text-xs font-bold transition-all">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M12 5l7 7-7 7"></path></svg>
+                            Servidor Remoto
+                        </button>
+                        <button type="button" id="btn_mode_local" onclick="setRestoreMode('local')"
+                            class="flex flex-col items-center gap-1 p-3 rounded-lg border-2 border-slate-600 bg-slate-800/50 text-slate-400 text-xs font-bold transition-all hover:border-cyan-500 hover:text-cyan-400">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18"></path></svg>
+                            Container Local
+                        </button>
+                    </div>
+                    <div id="mode_local_info" class="hidden mt-2 p-2 bg-cyan-900/30 border border-cyan-700/50 rounded text-xs text-cyan-200">
+                        <strong>Validação Local:</strong> Um container Docker efêmero será criado automaticamente. Ideal para validar a integridade do backup antes de restaurar em produção. Apenas backups físicos (pg_basebackup) são suportados neste modo.
+                    </div>
+                </div>
+
+                <!-- Server Destino (apenas modo remoto) -->
+                <div id="server_destino_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Servidor de Destino</label>
+                    <select name="server_destino" id="restore_server_destino" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" required>
+                        <option value="" disabled selected>Selecione...</option>
+                        {% for id, s in servers.items() %}
+                        <option value="{{ id }}">{{ s.name }} ({{ s.host }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <!-- Novo Banco -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Nome do Novo Banco <span class="text-[10px] text-slate-500 font-normal normal-case ml-1">(Opcional para backups Físicos)</span></label>
+                    <input type="text" name="new_db_name" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" placeholder="ex: meu_banco_restored">
+                </div>
+
+                <!-- Overwrite Existing DB (for SQL Server MOVE) -->
+                <div id="restore_overwrite_div" class="hidden">
+                    <label for="restore_overwrite_db" class="block text-xs font-bold text-slate-400 uppercase mb-1">Selecionar Banco Existente (SQL Server)</label>
+                    <select id="restore_overwrite_db" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" disabled>
+                        <option value="">-- Selecione para preencher --</option>
+                    </select>
+                    <p class="text-[10px] text-slate-500 mt-1">Selecionar um banco aqui preencherá o nome e carregará a estrutura de arquivos para o MOVE.</p>
+                </div>
+
+                <!-- SQL Server File Mapping (Hidden by default) -->
+                <div id="sql_file_mapping_div" class="hidden">
+                    <div class="flex justify-between items-center mb-1">
+                        <label class="block text-xs font-bold text-slate-400 uppercase">Mapeamento de Arquivos (MOVE)</label>
+                        <button type="button" id="load_sql_files_btn" class="text-[10px] text-cyan-400 hover:underline">Carregar Estrutura Atual</button>
+                    </div>
+                    <div class="bg-slate-900/50 border border-slate-700 rounded p-2 max-h-40 overflow-y-auto">
+                        <table class="w-full text-xs text-left" id="sql_files_table">
+                            <thead class="text-slate-500 border-b border-slate-700">
+                                <tr><th>Logical Name</th><th>Physical Path (Destino)</th></tr>
+                            </thead>
+                            <tbody class="text-slate-300"></tbody>
+                        </table>
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-1">Edite os caminhos físicos se necessário.</p>
+                </div>
+
+                <!-- Owner (apenas modo remoto) -->
+                <div id="db_owner_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Proprietário (Owner) <span class="text-[10px] text-slate-500 font-normal normal-case ml-1">(Opcional para backups Físicos)</span></label>
+                    <input type="text" name="db_owner" id="restore_db_owner" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" placeholder="ex: postgres">
+                </div>
+
+                <!-- Restore Mode (apenas modo remoto) -->
+                <div id="restore_mode_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Modo de Restore</label>
+                    <select name="restore_mode" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="clean" selected>Limpar e Recriar (Drop & Create)</option>
+                        <option value="preserve">Manter Existente (Tentar Merge)</option>
+                    </select>
+                </div>
+
+                <!-- Filtrar Schemas Específicos (Restore Lógico) -->
+                <div id="restore_schemas_wrapper" class="space-y-2 pt-2 border-t border-slate-700/50">
+                    <label class="flex items-center">
+                        <input type="checkbox" id="restore_schemas_only" name="schemas_only" class="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-700 border-slate-600">
+                        <span class="ml-2 text-sm text-slate-300">Restaurar apenas schemas específicos</span>
+                    </label>
+                    <div id="restore_schemas_container" class="mt-2 hidden">
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="block text-xs text-slate-400">Schemas Disponíveis (Selecione um ou mais):</label>
+                            <button type="button" id="btn_refresh_restore_schemas" class="text-[10px] text-cyan-400 hover:underline">Recarregar Schemas</button>
+                        </div>
+                        <select id="restore_schemas_select" multiple size="5" class="w-full bg-slate-800/50 border border-slate-700 rounded px-2 py-1 text-xs text-white mb-2"></select>
+                        <label class="block text-[11px] text-slate-400 mb-1">Ou digite os schemas separados por vírgula:</label>
+                        <input type="text" id="restore_schemas_text" name="schemas" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-1.5 text-xs text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" placeholder="Ex: public, vendas, financeiro">
+                        <p class="text-[10px] text-slate-500 mt-1">Compatível com backups lógicos (Directory / Custom). Apenas os schemas informados serão restaurados.</p>
+                    </div>
+                </div>
+
+                <!-- Parallelism (apenas modo remoto) -->
+                <div id="parallelism_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Paralelismo (Jobs)</label>
+                    <input type="number" name="parallelism" value="2" min="1" max="16" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                    <p class="text-[10px] text-slate-500 mt-1">Número de threads simultâneas (apenas para formato Directory/Custom).</p>
+                </div>
+
+                <!-- Postgres Version (Auto-filled) -->
+                <div id="restore_version_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Versão do PostgreSQL (Binário)</label>
+                    <input type="text" name="server_version" id="restore_server_version" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" placeholder="Auto-detectado do servidor">
+                </div>
+
+                <div id="restore_pitr_time_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Target Time (PITR - Opcional)</label>
+                    <div class="flex gap-2">
+                        <input type="datetime-local" name="target_time" id="restore_target_time" step="1" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        <button type="button" id="setNowBtn" title="Usar hora atual da máquina" class="px-2.5 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded text-xs whitespace-nowrap">Agora</button>
+                        <button type="button" id="setLatestWalBtn" title="Preencher com o horário exato do último WAL disponível com garantia de subida" class="px-2.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs whitespace-nowrap font-semibold">Último WAL</button>
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-1">Deixe em branco para restaurar o backup completo.</p>
+                </div>
+
+                <!-- PITR Timeline Preview Card -->
+                <div id="pitr_timeline_card" class="mt-3 p-3 bg-slate-900/70 border border-emerald-500/30 rounded-lg text-xs space-y-2 hidden">
+                    <div class="flex justify-between items-center border-b border-slate-800 pb-1">
+                        <span class="font-bold text-emerald-400 flex items-center gap-1">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                            Janela de PITR Garantida
+                        </span>
+                        <span id="pitr_wal_count_badge" class="px-2 py-0.5 rounded text-[10px] bg-emerald-900/60 text-emerald-300 font-mono">0 WALs</span>
+                    </div>
+                    <div class="grid grid-cols-1 gap-1 text-[11px]">
+                        <div class="flex justify-between text-slate-400">
+                            <span>Backup Base Inicial:</span>
+                            <span id="pitr_base_time" class="font-mono text-slate-200">-</span>
+                        </div>
+                        <div class="flex justify-between text-slate-400">
+                            <span>Último Ponto Garantido:</span>
+                            <span id="pitr_max_safe_time" class="font-mono text-emerald-400 font-bold">-</span>
+                        </div>
+                    </div>
+                    <div id="pitr_wal_select_div" class="pt-1 border-t border-slate-800 hidden">
+                        <label class="block text-[10px] text-slate-400 uppercase font-bold mb-1">Selecionar Checkpoint / WAL Específico:</label>
+                        <select id="pitr_wal_select" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 font-mono">
+                            <option value="">-- Selecione o momento desejado --</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div id="restore_custom_wal_div" class="mt-3">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Caminho de Arquivamento WAL (No Servidor Remoto - Opcional)</label>
+                    <input type="text" name="custom_wal_path" id="custom_wal_path" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500 font-mono text-xs" placeholder="Ex: /var/lib/postgresql/wal_archive">
+                    <p class="text-[10px] text-slate-500 mt-1">Sobrescreve o diretório padrão onde os pacotes de WAL serão extraídos e buscados no servidor.</p>
+                </div>
+                
+                <!-- PITR Advanced Options -->
+                <div id="restore_linked_wal_div" class="hidden mt-3">
+                    <div class="flex items-center p-3 bg-indigo-900/20 border border-indigo-700/50 rounded">
+                        <input type="checkbox" name="skip_base_extraction" id="skip_base_extraction" value="true" class="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-slate-700 rounded bg-slate-800">
+                        <label for="skip_base_extraction" class="ml-2 block text-xs font-semibold text-slate-300">
+                            Pular extração da Base (Aplicar apenas os WALs)
+                        </label>
+                    </div>
+                </div>
+
+                <div id="restore_pitr_action_div">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Ação ao Finalizar (Recovery Target Action)</label>
+                    <select name="target_action" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="promote" selected>Promote (Abrir para Escrita)</option>
+                        <option value="pause">Pause (Somente Leitura / Verificar)</option>
+                        <option value="shutdown">Shutdown (Desligar)</option>
+                    </select>
+                </div>
+
+                <!-- SQL Server Info -->
+                <div id="restore_sql_info_div" class="hidden p-3 bg-blue-900/30 border border-blue-700/50 rounded text-xs text-blue-200">
+                    <p><strong>Nota SQL Server:</strong> O restore irá sobrescrever o banco de dados se ele já existir (WITH REPLACE). Certifique-se de que o arquivo .bak ou .trn é compatível.</p>
+                </div>
+
+                <!-- Masking Option (apenas modo remoto) -->
+                <div id="restore_masking_div" class="pt-2 border-t border-slate-700/50">
+                    <label class="flex items-center">
+                        <input type="checkbox" name="masking_enabled" id="restore_masking_enabled" class="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-700 border-slate-600">
+                        <span class="ml-2 text-sm text-slate-300">Aplicar Mascaramento de Dados (Apenas Servidores Dev)</span>
+                    </label>
+                </div>
+
+                <!-- Submit -->
+                <div class="pt-4">
+                    <button type="submit" id="startRestoreBtn" class="w-full py-2.5 px-4 rounded-lg text-white btn-gradient font-medium transition-colors shadow-lg">Iniciar Restore</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+<script>
+function setRestoreMode(mode) {
+    const isLocal = mode === 'local';
+
+    // Atualiza hidden input
+    document.getElementById('restore_destination_mode').value = mode;
+
+    // Estilo dos botões
+    const btnRemote = document.getElementById('btn_mode_remote');
+    const btnLocal = document.getElementById('btn_mode_local');
+
+    if (isLocal) {
+        btnLocal.className = 'flex flex-col items-center gap-1 p-3 rounded-lg border-2 border-cyan-500 bg-cyan-500/10 text-cyan-400 text-xs font-bold transition-all';
+        btnRemote.className = 'flex flex-col items-center gap-1 p-3 rounded-lg border-2 border-slate-600 bg-slate-800/50 text-slate-400 text-xs font-bold transition-all hover:border-emerald-500 hover:text-emerald-400';
+    } else {
+        btnRemote.className = 'flex flex-col items-center gap-1 p-3 rounded-lg border-2 border-emerald-500 bg-emerald-500/10 text-emerald-400 text-xs font-bold transition-all';
+        btnLocal.className = 'flex flex-col items-center gap-1 p-3 rounded-lg border-2 border-slate-600 bg-slate-800/50 text-slate-400 text-xs font-bold transition-all hover:border-cyan-500 hover:text-cyan-400';
+    }
+
+    // Campos exclusivos do modo remoto
+    const remoteOnlyIds = [
+        'server_destino_div',
+        'db_owner_div',
+        'restore_mode_div',
+        'parallelism_div',
+        'restore_masking_div',
+        'restore_sql_info_div',
+        'restore_overwrite_div',
+        'sql_file_mapping_div',
+    ];
+
+    remoteOnlyIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('hidden', isLocal);
+    });
+
+    // Info do modo local
+    document.getElementById('mode_local_info').classList.toggle('hidden', !isLocal);
+
+    // Campos required condicionais
+    const serverSelect = document.getElementById('restore_server_destino');
+    const ownerInput = document.getElementById('restore_db_owner');
+    if (serverSelect) serverSelect.required = !isLocal;
+
+    // Versão do PostgreSQL: no modo local é auto-detectada, mas mantemos visível
+    const versionDiv = document.getElementById('restore_version_div');
+    if (versionDiv) {
+        const versionInput = document.getElementById('restore_server_version');
+        if (isLocal) {
+            versionDiv.querySelector('label').textContent = 'Versão do PostgreSQL (Auto-detectada do backup)';
+            if (versionInput) versionInput.placeholder = 'Detectada automaticamente';
+        } else {
+            versionDiv.querySelector('label').textContent = 'Versão do PostgreSQL (Binário)';
+            if (versionInput) versionInput.placeholder = 'Auto-detectado do servidor';
+        }
+    }
+}
+
+// Inicializa no modo remoto ao carregar
+document.addEventListener('DOMContentLoaded', function() {
+    setRestoreMode('remote');
+});
+</script>
+
+    <!-- Browser & History Column (Maximizado) -->
+    <div id="restore-content-panel" class="flex-1 min-w-0 w-full flex flex-col gap-6 transition-all duration-300">
+        <!-- File Browser -->
+        <div id="backup-browser-container" class="enterprise-card p-6 flex-grow flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold text-slate-200">Selecionar Arquivo de Backup</h3>
+                <label class="flex items-center text-xs text-slate-400 hover:text-slate-200 gap-1.5 cursor-pointer select-none transition-colors">
+                    <input type="checkbox" id="toggle-hide-logs" class="rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-0 cursor-pointer" checked>
+                    <span>Ocultar arquivos de log (.log)</span>
+                </label>
+            </div>
+            <div id="selected-backup-path" class="text-xs font-mono text-emerald-400 mb-2 break-all">Nenhum arquivo selecionado</div>
+            <div id="backup-browser" class="flex-grow bg-slate-900/50 rounded border border-slate-700/50 p-2 font-mono text-sm"
+                 style="overflow-y: auto; max-height: 480px; scrollbar-width: thin; scrollbar-color: #4a5568 #161b22;">
+                <!-- Populated via JS -->
+            </div>
+        </div>
+
+        <!-- Restic Browser (Hidden by default) -->
+        <div id="restic-browser-container" class="enterprise-card p-6 flex-grow flex flex-col hidden">
+            <h3 class="text-lg font-bold text-slate-200 mb-4">Selecionar Snapshot Restic</h3>
+            <div id="selected-restic-snapshot" class="text-xs font-mono text-emerald-400 mb-2 break-all">Nenhum snapshot selecionado</div>
+            <div id="restic-snapshots-list" class="flex-grow bg-slate-900/50 rounded border border-slate-700/50 p-2 space-y-1"
+                 style="overflow-y: auto; max-height: 480px; scrollbar-width: thin; scrollbar-color: #4a5568 #161b22;">
+                <!-- Populated via JS -->
+            </div>
+        </div>
+
+        <!-- History -->
+        <div class="enterprise-card p-6">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold text-slate-200">Histórico de Restores</h3>
+                <button onclick="openColumnManager('restoresTable', ['Data', 'Status', 'Servidor', 'Banco', 'Origem', 'Duração', 'Log', 'Ações'])" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded border border-slate-600 text-xs flex items-center gap-1"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 00-2-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"></path></svg> Colunas</button>
+            </div>
+            <div class="tab-table-scroll" style="max-height: 420px;">
+                <table class="min-w-full divide-y divide-slate-700/50" id="restoresTable">
+                    <thead class="bg-slate-800/60">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Data</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Servidor</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Banco</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Origem</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Duração</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Log</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="restoresTableBody" class="divide-y divide-slate-700/50 bg-transparent"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>

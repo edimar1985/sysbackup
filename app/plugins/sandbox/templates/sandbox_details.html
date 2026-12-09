@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detalhes do Sandbox - Backup Database Manager</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2310B981'%3E%3Cpath d='M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4'/%3E%3C/svg%3E" type="image/svg+xml">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style> :root { font-family: 'Inter', sans-serif; } </style>
+</head>
+<body class="bg-gray-900 min-h-screen p-6 text-gray-100">
+    <div class="max-w-7xl mx-auto bg-gray-800 rounded-xl shadow-2xl border border-gray-700 overflow-hidden">
+        <div class="p-6 border-b border-gray-700 flex justify-between items-center bg-gray-800">
+            <div>
+                <h1 class="text-2xl font-bold text-emerald-400 flex items-center gap-2">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    Detalhes do Teste de Sandbox
+                </h1>
+                <p class="text-gray-400 text-sm mt-1">ID da Tarefa: <span class="font-mono text-gray-300">{{ test.task_id }}</span></p>
+            </div>
+            <a href="{{ url_for('main.index') }}" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg transition-colors text-sm font-medium">Voltar</a>
+        </div>
+        
+        <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="bg-gray-900/50 p-4 rounded-lg border border-gray-700">
+                <h3 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Informações do Teste</h3>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between"><span class="text-gray-500">Data:</span> <span class="text-gray-200">{{ test.created_at.strftime('%d/%m/%Y %H:%M:%S') }}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">Status:</span> 
+                        <span class="px-2 py-0.5 rounded text-xs font-medium {{ 'bg-emerald-900/50 text-emerald-400' if test.status == 'Success' else 'bg-red-900/50 text-red-400' }}">{{ test.status }}</span>
+                    </div>
+                    <div class="flex justify-between"><span class="text-gray-500">Duração:</span> <span class="text-gray-200">{{ test.duration }}</span></div>
+                </div>
+            </div>
+            <div class="bg-gray-900/50 p-4 rounded-lg border border-gray-700">
+                <h3 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Backup Utilizado</h3>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between"><span class="text-gray-500">Servidor:</span> <span class="text-gray-200">{{ test.backup.server.name if test.backup and test.backup.server else 'N/A' }}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">Banco:</span> <span class="text-gray-200">{{ test.backup.database_name if test.backup else 'N/A' }}</span></div>
+                    <div class="flex justify-between"><span class="text-gray-500">Arquivo:</span> <span class="text-gray-200 truncate max-w-[200px]" title="{{ test.backup.filename if test.backup else '' }}">{{ test.backup.filename if test.backup else 'N/A' }}</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="px-6 pb-6">
+            <div class="flex justify-between items-center mb-2">
+                <h3 class="text-sm font-bold text-gray-400 uppercase tracking-wider">Log de Execução</h3>
+                <a href="{{ url_for('sandbox_plugin.download_sandbox_log', test_id=test.id) }}" class="text-xs text-blue-400 hover:text-blue-300 hover:underline">Baixar Log</a>
+            </div>
+            <div class="bg-black rounded-lg border border-gray-700 p-4 overflow-x-auto max-h-[600px] overflow-y-auto">
+                <pre class="text-xs font-mono text-green-400 whitespace-pre-wrap leading-relaxed">{{ log_content }}</pre>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

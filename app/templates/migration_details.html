@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detalhes da Migração #{{ migration.id }}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto bg-gray-800 p-8 rounded-xl shadow-2xl border border-gray-700">
+        <div class="flex justify-between items-center mb-6 border-b border-gray-600 pb-4">
+            <h1 class="text-3xl font-bold text-teal-400">Detalhes da Migração #{{ migration.id }}</h1>
+            <a href="{{ url_for('main.index') }}" class="text-gray-400 hover:text-teal-400 transition duration-150">
+                &larr; Voltar para o Início
+            </a>
+        </div>
+
+        <!-- Resumo da Migração -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div class="bg-gray-700 p-4 rounded-lg">
+                <h3 class="text-lg font-semibold text-blue-400 mb-2">Origem</h3>
+                <p><span class="font-medium text-gray-400">Servidor:</span> {{ migration.source_server.name if migration.source_server else '[Excluído]' }}</p>
+                <p><span class="font-medium text-gray-400">Banco:</span> {{ migration.source_database_name }}</p>
+            </div>
+            <div class="bg-gray-700 p-4 rounded-lg">
+                <h3 class="text-lg font-semibold text-purple-400 mb-2">Destino</h3>
+                <p><span class="font-medium text-gray-400">Servidor:</span> {{ migration.destination_server.name if migration.destination_server else '[Excluído]' }}</p>
+                <p><span class="font-medium text-gray-400">Novo Banco:</span> {{ migration.new_db_name }}</p>
+                <p><span class="font-medium text-gray-400">Novo Dono:</span> {{ migration.new_db_owner }}</p>
+            </div>
+            <div class="md:col-span-2 bg-gray-700 p-4 rounded-lg">
+                <h3 class="text-lg font-semibold text-gray-300 mb-2">Status</h3>
+                <p><span class="font-medium text-gray-400">Status Final:</span> 
+                    <span id="migration-status">
+                        {% if migration.status == 'Success' %}
+                            <span class="font-bold text-green-400">{{ migration.status }}</span>
+                        {% elif migration.status == 'Failed' %}
+                            <span class="font-bold text-red-400">{{ migration.status }}</span>
+                        {% else %}
+                            <span class="font-bold text-yellow-400">{{ migration.status }}</span>
+                        {% endif %}
+                    </span>
+                </p>
+                <p><span class="font-medium text-gray-400">Iniciado em:</span> <span id="migration-started-at">{{ migration.started_at_local.strftime('%d/%m/%Y %H:%M:%S') if migration.started_at_local else 'N/A' }}</span></p>
+                <p><span class="font-medium text-gray-400">Finalizado em:</span> <span id="migration-finished-at">{{ migration.finished_at_local.strftime('%d/%m/%Y %H:%M:%S') if migration.finished_at_local else 'N/A' }}</span></p>
+                <p><span class="font-medium text-gray-400">Duração Total:</span> <span id="migration-duration">{{ migration.duration or 'N/A' }}</span></p>
+            </div>
+        </div>
+ 
+        <!-- Log Completo -->
+        <div>
+            <div class="flex flex-wrap justify-between items-center mb-4 gap-2">
+                <h2 class="text-2xl font-semibold text-teal-400">Log Completo da Execução</h2>
+                <div class="flex items-center gap-2">
+                    <button onclick="regenerateLogFromDB('{{ migration.id }}')" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-cyan-300 rounded text-xs font-bold transition duration-150 flex items-center gap-1.5 shadow border border-slate-600 cursor-pointer" title="Reconstrói o arquivo de log no disco usando os registros salvos no banco de dados">
+                        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                        Regerar Log pelo Banco
+                    </button>
+                    <a href="{{ url_for('main.download_migration_log', migration_id=migration.id) }}" class="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded text-xs font-bold transition duration-150 flex items-center gap-2 shadow">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        Baixar Log Completo (TXT)
+                    </a>
+                </div>
+            </div>
+            <div id="log-container" class="bg-black text-gray-300 p-4 rounded-lg font-mono text-xs border border-gray-600 max-h-[650px] overflow-y-auto">
+                <pre id="log-content">{{ log_content }}</pre>
+            </div>
+        </div>
+    </div>
+ 
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const migrationId = "{{ migration.id }}";
+            let status = "{{ migration.status }}";
+            const pollInterval = 2000; // 2 segundos
+            let intervalId = null;
+
+            // Scroll inicial do log para o final
+            const logContainer = document.getElementById('log-container');
+            if (logContainer) {
+                logContainer.scrollTop = logContainer.scrollHeight;
+            }
+
+            function updateStatusColors(status) {
+                if (status === 'Success') {
+                    return `<span class="font-bold text-green-400">${status}</span>`;
+                } else if (status === 'Failed') {
+                    return `<span class="font-bold text-red-400">${status}</span>`;
+                } else {
+                    return `<span class="font-bold text-yellow-400">${status}</span>`;
+                }
+            }
+
+            function pollMigrationStatus() {
+                fetch(`/api/migration/${migrationId}/status`)
+                    .then(response => {
+                        if (!response.ok) {
+                            throw new Error('Erro na requisição');
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        // Atualiza o status
+                        const statusElement = document.getElementById('migration-status');
+                        if (statusElement) {
+                            statusElement.innerHTML = updateStatusColors(data.status);
+                        }
+
+                        // Atualiza data de inicio
+                        const startedElement = document.getElementById('migration-started-at');
+                        if (startedElement) {
+                            startedElement.textContent = data.started_at;
+                        }
+
+                        // Atualiza data de fim
+                        const finishedElement = document.getElementById('migration-finished-at');
+                        if (finishedElement) {
+                            finishedElement.textContent = data.finished_at;
+                        }
+
+                        // Atualiza duração
+                        const durationElement = document.getElementById('migration-duration');
+                        if (durationElement) {
+                            durationElement.textContent = data.duration;
+                        }
+
+                        // Atualiza conteúdo do log
+                        const logContentPre = document.getElementById('log-content');
+                        const logContainerDiv = document.getElementById('log-container');
+                        if (logContentPre && logContainerDiv) {
+                            // Verifica se o usuário está no final do scroll
+                            const isAtBottom = logContainerDiv.scrollHeight - logContainerDiv.clientHeight <= logContainerDiv.scrollTop + 50;
+                            logContentPre.textContent = data.log_content;
+                            if (isAtBottom) {
+                                logContainerDiv.scrollTop = logContainerDiv.scrollHeight;
+                            }
+                        }
+
+                        // Finaliza o polling se o processo terminou
+                        if (data.status === 'Success' || data.status === 'Failed') {
+                            clearInterval(intervalId);
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Erro ao buscar status da migração:', error);
+                    });
+            }
+
+            if (status !== 'Success' && status !== 'Failed') {
+                intervalId = setInterval(pollMigrationStatus, pollInterval);
+            }
+        });
+
+        function regenerateLogFromDB(migrationId) {
+            if (!confirm('Deseja reconstruir o arquivo de log no disco utilizando os registros gravados no banco de dados?')) return;
+            fetch(`/api/migration/${migrationId}/regenerate_log`, { method: 'POST' })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        alert(data.message);
+                        window.location.reload();
+                    } else {
+                        alert('Erro: ' + (data.message || 'Não foi possível regerar o log.'));
+                    }
+                })
+                .catch(err => alert('Erro de conexão ao regerar log: ' + err));
+        }
+    </script>
+</body>
+</html>

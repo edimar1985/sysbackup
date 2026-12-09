@@ -1,0 +1,81 @@
+<div class="flex flex-col space-y-8">
+    <!-- Construtor Visual -->
+    <div class="dash-card p-6 rounded-xl">
+        <h2 class="text-xl font-semibold text-cyan-400 mb-6 flex items-center gap-2">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+            Construtor de Política de Mascaramento
+        </h2>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Coluna 1: Seleção de Origem (3 cols) -->
+            <div class="lg:col-span-3 flex flex-col gap-4 border-r border-slate-700/30 pr-4">
+                <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider">1. Origem</h3>
+                <div><label class="block text-xs text-slate-400 mb-1">Nome da Nova Política</label><input type="text" id="masking_policy_name" class="w-full bg-slate-800/80 border border-slate-600/50 rounded px-3 py-2 text-sm text-white" placeholder="Ex: Dev Masking"></div>
+                <div><label class="block text-xs text-slate-400 mb-1">Servidor</label><select id="masking_server" class="w-full bg-slate-800/80 border border-slate-600/50 rounded px-3 py-2 text-sm text-white"><option value="">Selecione...</option>{% for id, server in servers.items() %}{% if server.environment in ['Development', 'DEV'] %}<option value="{{ id }}">{{ server.name }}</option>{% endif %}{% endfor %}</select></div>
+                <div><label class="block text-xs text-slate-400 mb-1">Banco de Dados</label><select id="masking_db" class="w-full bg-slate-800/80 border border-slate-600/50 rounded px-3 py-2 text-sm text-white" disabled></select></div>
+                <div><label class="block text-xs text-slate-400 mb-1">Schema</label><select id="masking_schema" class="w-full bg-slate-800/80 border border-slate-600/50 rounded px-3 py-2 text-sm text-white" disabled></select></div>
+                <div class="flex-grow flex flex-col min-h-[200px]"><label class="block text-xs text-slate-400 mb-1">Tabelas Disponíveis</label><div class="flex-grow border border-slate-700/30 rounded bg-gray-900 overflow-y-auto p-2"><ul id="masking_tables_list" class="space-y-1 text-sm"><li class="text-slate-500 text-xs text-center mt-4">Selecione um schema.</li></ul></div></div>
+                <button type="button" id="suggest_ai_btn" class="w-full py-2 bg-sky-500 hover:bg-sky-400 text-white rounded font-medium shadow-lg transition-colors text-xs flex items-center justify-center gap-2" disabled>Sugerir com IA</button>
+            </div>
+            <!-- Coluna 2: Configuração de Colunas (5 cols) -->
+            <div class="lg:col-span-5 flex flex-col gap-4 border-r border-slate-700/30 pr-4">
+                <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider flex justify-between">2. Mapeamento <span id="selected_table_name" class="text-cyan-400 font-mono normal-case"></span></h3>
+                <div id="masking_columns_container" class="flex-grow border border-slate-700/30 rounded bg-gray-900 overflow-y-auto p-3 min-h-[300px]"><div class="flex flex-col items-center justify-center h-full text-slate-500"><p class="text-sm">Selecione uma tabela à esquerda.</p></div></div>
+                <div class="flex gap-2">
+                    <button id="preview_masking_btn" class="flex-1 py-2 bg-slate-700/60 hover:bg-gray-500 text-white rounded font-medium shadow-lg transition-colors disabled:opacity-50" disabled>Preview</button>
+                    <button id="add_rule_btn" class="flex-1 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded font-medium shadow-lg transition-colors disabled:opacity-50" disabled>Adicionar Regra</button>
+                </div>
+            </div>
+            <!-- Coluna 3: Consolidação (4 cols) -->
+            <div class="lg:col-span-4 flex flex-col gap-4">
+                <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider">3. Consolidação</h3>
+                <div class="flex-grow border border-slate-700/30 rounded bg-gray-900 overflow-y-auto p-3 min-h-[300px]"><div id="policy_preview_list" class="space-y-3"><p class="text-slate-500 text-xs text-center mt-10">Nenhuma regra configurada ainda.</p></div></div>
+                <form id="finalMaskingForm">
+                    <input type="hidden" name="policy_id" id="policy_id_input">
+                    <input type="hidden" name="name" id="final_policy_name">
+                    <input type="hidden" name="rules" id="final_policy_rules">
+                    <div class="flex gap-2">
+                        <button type="button" id="clear_policy_btn" class="px-4 py-2 bg-slate-700/60 hover:bg-gray-500 text-white rounded font-medium transition-colors">Limpar</button>
+                        <button type="submit" id="save_policy_btn" class="flex-grow py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-medium shadow-lg transition-colors">Salvar Política</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- Lista de Políticas Existentes -->
+    <div class="dash-card rounded-xl overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-700/30 bg-slate-900/40"><h3 class="text-lg font-semibold text-cyan-400">Políticas Existentes</h3></div>
+        <table class="min-w-full divide-y divide-slate-700/50">
+            <thead class="bg-slate-900/40"><tr><th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Nome</th><th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Criado em</th><th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Ações</th></tr></thead>
+            <tbody class="divide-y divide-slate-700/50 bg-transparent">
+                {% for policy in masking_policies %}
+                <tr class="hover:bg-slate-800/60/30"><td class="px-6 py-4 text-sm text-slate-300">{{ policy.name }}</td><td class="px-6 py-4 text-sm text-slate-400">{{ policy.created_at }}</td><td class="px-6 py-4 text-sm space-x-2"><button type="button" class="text-blue-400 hover:underline edit-policy-btn" data-policy-id="{{ policy.id }}">Editar</button><span class="text-gray-600">|</span><button data-policy-id="{{ policy.id }}" class="text-red-400 hover:underline delete-policy-btn">Excluir</button></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal de Preview de Mascaramento -->
+<div id="masking-preview-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-90 z-[60] flex items-center justify-center p-4">
+    <div class="bg-slate-800/80 rounded-xl shadow-2xl border border-blue-600 max-w-6xl w-full p-6 relative max-h-[90vh] flex flex-col">
+        <button id="close-preview-modal" class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
+        <h2 class="text-xl font-bold text-blue-400 mb-4 flex items-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z">
+                </path>
+            </svg>
+            Preview de Mascaramento (Amostra: 5 linhas)
+        </h2>
+        <div class="overflow-auto flex-grow border border-slate-700/30 rounded-lg">
+            <table class="min-w-full divide-y divide-slate-700/50" id="preview-table">
+                <thead class="bg-slate-800/60/50 sticky top-0"></thead>
+                <tbody class="divide-y divide-slate-700/50 bg-transparent"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="{{ url_for('masking_plugin.static', filename='js/masking.js') }}?v=2.0" defer></script>

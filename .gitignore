@@ -1,0 +1,83 @@
+# =========================================================
+# sysbkpmanager — .gitignore
+# =========================================================
+
+# ----- Credenciais e Arquivos Sensíveis -----
+*.txt.creds
+ssh_creds.txt
+ssh_creds*.txt
+*.pem
+*.key
+*.p12
+*.pfx
+chave
+chave.*
+.env
+.env.*
+!.env.example
+
+# ----- Python -----
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ----- Ambientes Virtuais -----
+venv/
+.venv/
+env/
+.env/
+ENV/
+
+# ----- Flask / SQLAlchemy -----
+instance/
+*.db
+*.sqlite3
+
+# ----- Logs e Dados Temporários -----
+*.log
+*.tmp
+/backups/
+scratch/
+/logs/
+ollama_data/
+patch_*.tar.gz
+
+# ----- IDEs e Editores -----
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ----- Docker -----
+docker-compose.override.yml
+
+# ----- Jupyter -----
+.ipynb_checkpoints/
+*.ipynb
+
+# ----- Arquivos de Configuração Local -----
+config.ini
+
+# ----- Dados Operações / Runtime -----
+instance/
+*.lock
+
+# ----- Scripts Descartáveis / Temporários -----
+main.js
+sync_db.py
+test_ephemeral.py
+update_db_schema.py
+create_migration.py
+check_remote_sudo.py

@@ -1,0 +1,80 @@
+<h2 class="text-xl font-semibold text-cyan-400 mb-4 flex items-center gap-2">
+    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path></svg>
+    Gerenciador de Arquivos Locais
+</h2>
+<div class="bg-transparent rounded-xl border border-slate-700/30 p-4 shadow-sm">
+    <div class="flex justify-between items-center mb-4">
+        <p class="text-sm text-slate-400">Navegue pelos diretórios de backup locais. Use com cautela ao excluir.</p>
+        <div class="flex gap-3">
+            <button id="compareCloudBtn" class="text-sm text-purple-400 hover:text-purple-300 font-medium flex items-center gap-1"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg> Comparar com Nuvem</button>
+            <button id="refreshFilesBtn" class="text-sm text-blue-400 hover:text-blue-300 font-medium">Atualizar</button>
+        </div>
+    </div>
+    <div id="file-manager-browser" class="bg-slate-800/80 p-4 rounded-lg border border-slate-700/30 min-h-[300px] max-h-[600px] overflow-y-auto font-mono text-sm"></div>
+</div>
+
+<!-- Modal de Comparação de Arquivos -->
+<div id="compare-files-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-800/80 rounded-xl shadow-2xl border border-purple-600 max-w-4xl w-full p-6 relative max-h-[90vh] flex flex-col">
+        <button id="close-compare-modal"
+            class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
+        <h2 class="text-xl font-bold text-purple-400 mb-4 flex items-center gap-2">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2">
+                </path>
+            </svg>
+            Comparativo: Local vs Nuvem
+        </h2>
+
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-slate-300 mb-1">Selecione o Storage para comparar:</label>
+            <div class="flex gap-2">
+                <select id="compare-storage-select"
+                    class="flex-grow bg-slate-800/80 border border-slate-600/50 rounded px-3 py-2 text-sm text-white focus:ring-purple-500 focus:border-purple-500">
+                    <!-- Opções via JS -->
+                </select>
+                <button id="run-compare-btn"
+                    class="btn-purple text-white px-4 py-2 rounded text-sm font-medium transition-colors">Comparar</button>
+            </div>
+        </div>
+
+        <div id="compare-results" class="grid grid-cols-3 gap-4 flex-grow overflow-hidden hidden">
+            <div class="flex flex-col bg-gray-900/50 rounded-lg border border-slate-700/30 p-3">
+                <h3 class="text-sm font-bold text-blue-400 mb-2 border-b border-slate-700/30 pb-1">Apenas Local
+                    (<span id="count-local">0</span>)</h3>
+                <div id="list-local" class="overflow-y-auto text-xs text-slate-300 space-y-1 flex-grow"></div>
+            </div>
+            <div class="flex flex-col bg-gray-900/50 rounded-lg border border-slate-700/30 p-3">
+                <h3 class="text-sm font-bold text-cyan-400 mb-2 border-b border-slate-700/30 pb-1">Sincronizados
+                    (<span id="count-both">0</span>)</h3>
+                <div id="list-both" class="overflow-y-auto text-xs text-slate-300 space-y-1 flex-grow"></div>
+            </div>
+            <div class="flex flex-col bg-gray-900/50 rounded-lg border border-slate-700/30 p-3">
+                <h3 class="text-sm font-bold text-cyan-400 mb-2 border-b border-slate-700/30 pb-1 flex justify-between items-center">
+                    <span>Apenas Nuvem (<span id="count-cloud">0</span>)</span>
+                </h3>
+                <div id="list-cloud" class="overflow-y-auto text-xs text-slate-300 space-y-1 flex-grow"></div>
+            </div>
+        </div>
+        <div id="compare-loading" class="hidden text-center py-10 text-slate-400">Carregando e comparando listas de arquivos...</div>
+    </div>
+</div>
+
+<!-- Modal Seleção de Servidor para Mount Manual -->
+<div id="mount-server-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-90 z-[70] flex items-center justify-center p-4">
+    <div class="bg-slate-800/80 rounded-xl shadow-2xl border border-purple-600 max-w-md w-full p-6 relative">
+        <button id="close-mount-server-modal" class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
+        <h2 class="text-xl font-bold text-purple-400 mb-4">Montar Arquivo Manual</h2>
+        <p class="text-slate-300 text-sm mb-4">Arquivo: <span id="mount-filename-display" class="font-mono text-white font-bold"></span></p>
+        <p class="text-slate-400 text-xs mb-4">Selecione o servidor de origem para identificar o tipo de banco e credenciais.</p>
+        
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-slate-300 mb-1">Servidor de Origem</label>
+            <select id="mount-server-select" class="w-full bg-slate-800/80 border border-slate-600/50 rounded px-3 py-2 text-white focus:ring-purple-500">
+                <!-- Opções via JS -->
+            </select>
+        </div>
+        <button id="confirm-mount-btn" class="w-full py-2 bg-purple-600 hover:bg-purple-500 text-white rounded font-bold shadow-lg transition-colors">Iniciar Montagem</button>
+    </div>
+</div>

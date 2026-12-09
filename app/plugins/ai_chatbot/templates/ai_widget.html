@@ -1,0 +1,78 @@
+<div id="ai-chat-bubble" class="fixed bottom-6 right-6 z-50 font-sans">
+    <button onclick="window.toggleChatBubble()" class="relative flex items-center justify-center bg-gradient-to-tr from-teal-600 to-teal-400 hover:from-teal-500 hover:to-teal-300 text-white rounded-full p-4 shadow-xl focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 focus:ring-offset-gray-900 transition-all duration-300 transform hover:scale-110 active:scale-95 group" title="Abrir Copiloto IA">
+        <span class="absolute top-0 right-0 flex h-3 w-3">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+        </span>
+        <svg class="w-6 h-6 transform transition-transform group-hover:rotate-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path>
+        </svg>
+    </button>
+
+    <div id="ai-chat-window" class="hidden absolute bottom-20 right-0 w-[92vw] sm:w-[460px] md:w-[500px] h-[540px] max-h-[85vh] bg-gray-800/95 backdrop-blur-md border border-gray-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300 transform origin-bottom-right scale-95 opacity-0">
+        <!-- Header -->
+        <div class="bg-gray-900 px-4 py-3 border-b border-gray-700 flex justify-between items-center select-none">
+            <div class="flex items-center space-x-2.5">
+                <div class="p-1.5 bg-teal-500/20 rounded-lg text-teal-400 border border-teal-500/30">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-gray-100 tracking-wide flex items-center gap-1.5">
+                        Copiloto Ops
+                        <span class="px-1.5 py-0.5 text-[9px] font-semibold bg-teal-500/20 text-teal-300 rounded border border-teal-500/30">IA</span>
+                    </h3>
+                    <div class="flex items-center space-x-1.5">
+                        <span class="h-2 w-2 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
+                        <span class="text-[10px] text-gray-400 uppercase tracking-wider font-semibold">Online</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="flex items-center space-x-1">
+                <!-- Botão Expandir / Minimizar Tamanho -->
+                <button type="button" onclick="window.toggleChatExpand()" id="ai-expand-btn" class="text-gray-400 hover:text-white p-1.5 hover:bg-gray-800 rounded-lg transition-colors" title="Expandir / Restaurar Janela">
+                    <!-- Ícone Maximizar -->
+                    <svg id="ai-expand-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path>
+                    </svg>
+                    <!-- Ícone Minimizar -->
+                    <svg id="ai-shrink-icon" class="w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 9L4 4m0 0h4M4 4v4m11 1l5-5m0 0h-4m4 0v4M9 15l-5 5m0 0h4m-4 0v-4m11-1l5 5m0 0h-4m4 0v-4"></path>
+                    </svg>
+                </button>
+
+                <!-- Botão Fechar -->
+                <button type="button" onclick="window.toggleChatBubble()" class="text-gray-400 hover:text-red-400 p-1.5 hover:bg-gray-800 rounded-lg transition-colors" title="Fechar Chat">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+        
+        <!-- Mensagens com Scrollbar estilizada -->
+        <div id="ai-chat-messages" class="flex-1 p-4 overflow-y-auto space-y-3 bg-gray-900/60 text-sm" style="scrollbar-width: thin; scrollbar-color: #0d9488 #1e293b;">
+            <div class="flex space-x-2 max-w-[85%]">
+                <div class="bg-gray-800 border border-gray-700/60 text-gray-200 rounded-xl p-3.5 rounded-tl-none shadow-sm leading-relaxed">
+                    Olá! Como posso ajudar você com os agendamentos ou bancos de dados hoje?
+                </div>
+            </div>
+        </div>
+        
+        <!-- Input Form -->
+        <div class="p-3 bg-gray-900/95 border-t border-gray-700/80">
+            <form id="ai-chat-form" class="flex items-center space-x-2">
+                <input type="text" id="ai-chat-input" autocomplete="off" class="flex-1 bg-gray-800 text-gray-100 rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 border border-gray-700 text-sm placeholder-gray-500 transition-all shadow-inner" placeholder="Ex: Criar rotina de backup Full ou tirar dúvidas...">
+                <button type="submit" class="bg-teal-600 hover:bg-teal-500 text-white rounded-xl p-2.5 transition-all shadow-lg active:scale-95 flex items-center justify-center cursor-pointer" title="Enviar Mensagem">
+                    <svg class="w-5 h-5 transform rotate-45 -translate-x-0.5 translate-y-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                    </svg>
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="{{ url_for('ai_chatbot.static', filename='js/ai.js') }}?v=6" defer></script>

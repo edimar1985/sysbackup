@@ -1,0 +1,743 @@
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const dashboardBoard = document.getElementById('dashboardBoard');
+        const dashboardLoadState = document.getElementById('dashboardLoadState');
+        const dashboardEditorPanel = document.getElementById('dashboardEditorPanel');
+        const editButton = document.getElementById('toggleDashboardEdit');
+        const resetButton = document.getElementById('resetDashboardLayout');
+        const visibilityControls = document.getElementById('widgetVisibilityControls');
+        const widgets = Array.from(document.querySelectorAll('.dashboard-widget'));
+        const storageKey = 'dashboard-layout-v1';
+        const visibilityKey = 'dashboard-visibility-v1';
+        let editMode = false;
+
+        const applyLayoutState = () => {
+            const saved = localStorage.getItem(storageKey);
+            if (!saved) return;
+            try {
+                const layout = JSON.parse(saved);
+                widgets.forEach(widget => {
+                    const state = layout[widget.dataset.widgetId];
+                    if (!state) return;
+                    widget.style.order = state.order || 0;
+                    widget.style.gridColumn = state.gridColumn || '';
+                    widget.style.gridRow = state.gridRow || '';
+                    widget.style.width = state.width || '';
+                    widget.style.height = state.height || '';
+                    widget.style.transform = state.transform || '';
+                });
+            } catch (error) {
+                console.warn('Falha ao restaurar layout do dashboard', error);
+            }
+        };
+
+        const getVisibilityState = () => {
+            try {
+                return JSON.parse(localStorage.getItem(visibilityKey) || '{}');
+            } catch (error) {
+                return {};
+            }
+        };
+
+        const saveVisibilityState = () => {
+            const state = {};
+            widgets.forEach(widget => {
+                state[widget.dataset.widgetId] = !widget.classList.contains('hidden');
+            });
+            localStorage.setItem(visibilityKey, JSON.stringify(state));
+        };
+
+        const renderVisibilityControls = () => {
+            if (!visibilityControls) return;
+            visibilityControls.innerHTML = '';
+            widgets.forEach(widget => {
+                const isVisible = !widget.classList.contains('hidden');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = `rounded-full px-2 py-1 text-xs ${isVisible ? 'bg-cyan-500/20 text-cyan-200' : 'bg-slate-800 text-slate-400'}`;
+                button.textContent = widget.dataset.widgetTitle || widget.dataset.widgetId;
+                button.addEventListener('click', () => {
+                    widget.classList.toggle('hidden');
+                    renderVisibilityControls();
+                    saveVisibilityState();
+                });
+                visibilityControls.appendChild(button);
+            });
+        };
+
+        const saveLayoutState = () => {
+            const state = {};
+            widgets.forEach((widget, index) => {
+                state[widget.dataset.widgetId] = {
+                    order: widget.style.order || index,
+                    gridColumn: widget.style.gridColumn || '',
+                    gridRow: widget.style.gridRow || '',
+                    width: widget.style.width || '',
+                    height: widget.style.height || '',
+                    transform: widget.style.transform || '',
+                };
+            });
+            localStorage.setItem(storageKey, JSON.stringify(state));
+        };
+
+        const setEditMode = (enabled) => {
+            editMode = enabled;
+            widgets.forEach(widget => {
+                widget.classList.toggle('ring-2', enabled);
+                widget.classList.toggle('ring-cyan-400/60', enabled);
+                widget.classList.toggle('cursor-move', enabled);
+                widget.classList.toggle('select-none', enabled);
+                widget.classList.toggle('shadow-2xl', enabled);
+                widget.setAttribute('tabindex', enabled ? '0' : '-1');
+                if (!enabled) {
+                    widget.style.cursor = '';
+                } else {
+                    widget.style.cursor = 'move';
+                }
+            });
+            if (dashboardEditorPanel) {
+                dashboardEditorPanel.classList.toggle('hidden', !enabled);
+            }
+            if (editButton) {
+                editButton.textContent = enabled ? 'Salvar painel' : 'Editar painel';
+            }
+            if (enabled) {
+                renderVisibilityControls();
+                dashboardLoadState.textContent = 'Modo de edição ativo: arraste, redimensione ou oculte blocos.';
+            } else {
+                dashboardLoadState.textContent = 'Layout salvo. Os dados continuam atualizando.';
+                saveLayoutState();
+                saveVisibilityState();
+            }
+        };
+
+        let draggingWidget = null;
+        let dragOffset = { x: 0, y: 0 };
+
+        const startDrag = (event, widget) => {
+            if (!editMode) return;
+            draggingWidget = widget;
+            const rect = widget.getBoundingClientRect();
+            dragOffset = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+            widget.style.position = 'relative';
+            widget.style.zIndex = '20';
+            widget.style.cursor = 'grabbing';
+            widget.style.transition = 'none';
+        };
+
+        const onPointerMove = (event) => {
+            if (!draggingWidget || !editMode) return;
+            const boardRect = dashboardBoard.getBoundingClientRect();
+            const left = event.clientX - boardRect.left - dragOffset.x;
+            const top = event.clientY - boardRect.top - dragOffset.y;
+            draggingWidget.style.position = 'relative';
+            draggingWidget.style.left = `${Math.max(0, left)}px`;
+            draggingWidget.style.top = `${Math.max(0, top)}px`;
+        };
+
+        const stopDrag = () => {
+            if (!draggingWidget) return;
+            draggingWidget.style.zIndex = '';
+            draggingWidget.style.cursor = 'move';
+            draggingWidget.style.transition = '';
+            draggingWidget = null;
+        };
+
+        widgets.forEach(widget => {
+            widget.addEventListener('pointerdown', (event) => {
+                if (!editMode) return;
+                startDrag(event, widget);
+            });
+        });
+
+        window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', stopDrag);
+
+        if (editButton) {
+            editButton.addEventListener('click', () => {
+                const nextMode = !editMode;
+                setEditMode(nextMode);
+            });
+        }
+
+        if (resetButton) {
+            resetButton.addEventListener('click', () => {
+                localStorage.removeItem(storageKey);
+                localStorage.removeItem(visibilityKey);
+                widgets.forEach(widget => {
+                    widget.style.order = '';
+                    widget.style.gridColumn = '';
+                    widget.style.gridRow = '';
+                    widget.style.width = '';
+                    widget.style.height = '';
+                    widget.style.transform = '';
+                    widget.style.left = '';
+                    widget.style.top = '';
+                    widget.style.position = '';
+                    widget.classList.remove('hidden');
+                });
+                renderVisibilityControls();
+                dashboardLoadState.textContent = 'Layout resetado. Os dados continuam atualizando.';
+            });
+        }
+
+        const visibilityState = getVisibilityState();
+        widgets.forEach(widget => {
+            const isVisible = visibilityState[widget.dataset.widgetId];
+            if (typeof isVisible === 'boolean' && !isVisible) {
+                widget.classList.add('hidden');
+            }
+        });
+        applyLayoutState();
+        renderVisibilityControls();
+        setEditMode(false);
+
+        const renderTelemetry = async () => {
+            try {
+                const response = await fetch('/api/dashboard_stats', { credentials: 'same-origin', cache: 'no-store' });
+                if (!response.ok) {
+                    throw new Error(`Falha ao carregar dashboard: ${response.status}`);
+                }
+                const data = await response.json();
+                dashboardLoadState.textContent = data.error ? 'Dados parciais carregados. Alguns pontos podem estar indisponíveis.' : 'Dados do painel carregados com sucesso.';
+
+                const healthStatus = document.getElementById('dashboardHealthStatus');
+                const healthHint = document.getElementById('dashboardHealthHint');
+                const uptimeValue = document.getElementById('dashboardUptimeValue');
+                const lastUpdated = document.getElementById('dashboardLastUpdated');
+                if (healthStatus) {
+                    const status = data.health?.status || 'healthy';
+                    const label = status === 'critical' ? 'Crítico' : status === 'warning' ? 'Atenção' : 'Operacional';
+                    healthStatus.textContent = label;
+                    healthStatus.className = `mt-2 text-lg font-semibold ${status === 'critical' ? 'text-rose-300' : status === 'warning' ? 'text-amber-300' : 'text-white'}`;
+                }
+                const openAttentionBadge = document.getElementById('openAttentionBadge');
+                const attentionCardActionLink = document.getElementById('attentionCardActionLink');
+                const alerts = data.health?.alerts || 0;
+                if (healthHint) {
+                    healthHint.textContent = alerts > 0 ? `${alerts} ponto(s) de atenção precisam revisão.` : 'Nenhum alerta recente nas últimas execuções.';
+                }
+                if (openAttentionBadge) {
+                    if (alerts > 0) {
+                        openAttentionBadge.textContent = `${alerts} ponto(s) →`;
+                        openAttentionBadge.classList.remove('hidden');
+                    } else {
+                        openAttentionBadge.classList.add('hidden');
+                    }
+                }
+                if (attentionCardActionLink) {
+                    if (alerts > 0) {
+                        attentionCardActionLink.textContent = `Revisar ${alerts} ponto(s)`;
+                        attentionCardActionLink.classList.remove('hidden');
+                    } else {
+                        attentionCardActionLink.classList.add('hidden');
+                    }
+                }
+                if (uptimeValue) {
+                    uptimeValue.textContent = `${data.health?.uptime_pct ?? 100}%`;
+                }
+                if (lastUpdated) {
+                    lastUpdated.textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                }
+
+                document.getElementById('kpi_servers').textContent = data.health?.up || 0;
+                document.getElementById('kpi_success').textContent = data.jobs?.success || 0;
+                document.getElementById('kpi_failed').textContent = data.jobs?.failed || 0;
+                const totalUsed = data.storage?.total_used || 0;
+                const totalFree = data.storage?.total_free || 0;
+                const totalCapacity = (parseFloat(totalUsed) + parseFloat(totalFree)).toFixed(1);
+                document.getElementById('kpi_storage').textContent = `${totalUsed} / ${totalCapacity} ${data.storage?.units || 'GB'}`;
+                const storageHint = document.getElementById('kpi_storage_hint');
+                if (storageHint) {
+                    storageHint.textContent = `${totalFree} ${data.storage?.units || 'GB'} livres no storage`;
+                }
+
+                const latestJobs = document.getElementById('latestJobsList');
+                if (latestJobs) {
+                    latestJobs.innerHTML = '';
+                    (data.latest || []).forEach(item => {
+                        const card = document.createElement('div');
+                        card.className = 'rounded-xl border border-slate-700 bg-slate-800/70 p-3';
+                        card.innerHTML = `
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="text-sm font-semibold text-white">${item.server}</p>
+                                    <p class="text-xs text-slate-400">${item.database}</p>
+                                </div>
+                                <span class="rounded-full px-2 py-1 text-xs ${item.status === 'Success' || item.status === 'Completed' ? 'bg-emerald-500/10 text-emerald-300' : item.status === 'Failed' || item.status === 'Error' ? 'bg-rose-500/10 text-rose-300' : 'bg-amber-500/10 text-amber-300'}">${item.status}</span>
+                            </div>
+                            <div class="mt-2 flex items-center justify-between text-xs text-slate-400">
+                                <span>${item.size_mb} MB</span>
+                                <span>${item.duration || '—'}</span>
+                            </div>
+                        `;
+                        latestJobs.appendChild(card);
+                    });
+                }
+
+                const hostStatusLabel = document.getElementById('hostStatusLabel');
+                const toggleRuntimeLayout = document.getElementById('toggleRuntimeLayout');
+                const runtimeGrid = document.getElementById('runtimeGrid');
+                // Se runtime não disponível, remover o painel de runtime completamente
+                const dataRuntimeAvailable = !!(data.runtime && data.runtime.available);
+                if (!dataRuntimeAvailable) {
+                    if (runtimeGrid) runtimeGrid.remove();
+                    if (toggleRuntimeLayout) toggleRuntimeLayout.remove();
+                }
+                const hostStatusBadge = document.getElementById('hostStatusBadge');
+                const hostOriginBadge = document.getElementById('hostOriginBadge');
+                const hostOriginHint = document.getElementById('hostOriginHint');
+                const containerHealthList = document.getElementById('containerHealthList');
+                const hostMetricsCtx = document.getElementById('hostMetricsChart');
+
+                if (toggleRuntimeLayout && runtimeGrid && !toggleRuntimeLayout.dataset.bound) {
+                    toggleRuntimeLayout.dataset.bound = '1';
+                    toggleRuntimeLayout.addEventListener('click', () => {
+                        runtimeGrid.classList.toggle('xl:grid-cols-[0.9fr_1.1fr]');
+                        runtimeGrid.classList.toggle('xl:grid-cols-[1.1fr_0.9fr]');
+                    });
+                }
+
+                try {
+                    if (hostStatusLabel) {
+                        const runtime = data.runtime || {};
+                        const host = runtime.host || {};
+                        hostStatusLabel.textContent = runtime.available ? `${host.cpu_percent || 0}% CPU · ${host.memory_percent || 0}% RAM` : 'Sem dados';
+                        if (hostStatusBadge) {
+                            hostStatusBadge.textContent = host.status === 'online' ? 'Online' : 'Indisponível';
+                            hostStatusBadge.className = `rounded-full border px-2.5 py-1 text-xs ${host.status === 'online' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-slate-600 bg-slate-700/60 text-slate-300'}`;
+                        }
+                        if (hostOriginBadge) {
+                            hostOriginBadge.textContent = host.source === 'remote' ? 'Coleta remota' : 'Coleta local';
+                            hostOriginBadge.className = `rounded-full border px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.2em] ${host.source === 'remote' ? 'border-amber-500/30 bg-amber-500/10 text-amber-300' : 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300'}`;
+                        }
+                        if (hostOriginHint) {
+                            hostOriginHint.textContent = host.source === 'remote'
+                                ? 'Métricas coletadas via acesso remoto.'
+                                : 'Métricas coletadas diretamente no servidor onde esta aplicação está rodando.';
+                        }
+                    }
+
+                    if (containerHealthList) {
+                        containerHealthList.innerHTML = '';
+                        const containers = (data.runtime || {}).containers || [];
+                        if (!containers.length) {
+                            containerHealthList.innerHTML = '<div class="rounded-xl border border-slate-700 bg-slate-900/70 p-3 text-sm text-slate-400">Nenhum container disponível para observação no momento.</div>';
+                        } else {
+                            containers.forEach(container => {
+                                const card = document.createElement('div');
+                                card.className = 'rounded-xl border border-slate-700 bg-slate-900/70 p-3';
+                                const normalizedStatus = String(container.status || 'unknown').toLowerCase();
+                                const badgeClass = normalizedStatus.includes('running') || normalizedStatus.includes('up') || normalizedStatus.includes('healthy') ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-300';
+                                card.innerHTML = `
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div>
+                                            <p class="text-sm font-semibold text-white">${container.name || 'container'}</p>
+                                            <p class="text-xs text-slate-400">${container.image || 'image'}</p>
+                                        </div>
+                                        <span class="rounded-full px-2 py-1 text-[11px] ${badgeClass}">${container.status || 'unknown'}</span>
+                                    </div>
+                                    ${container.ports ? `<p class="mt-2 text-[11px] text-slate-500">Portas: ${container.ports}</p>` : ''}
+                                    <div class="mt-3 flex items-center justify-end gap-2">
+                                        <button class="container-scale-button rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200" data-container-name="${container.name}" data-action="down">-</button>
+                                        <button class="container-scale-button rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-xs text-cyan-200" data-container-name="${container.name}" data-action="up">+</button>
+                                    </div>
+                                    <div class="mt-3 grid gap-2 md:grid-cols-3">
+                                        <div>
+                                            <p class="text-[11px] uppercase tracking-[0.2em] text-slate-500">CPU</p>
+                                            <p class="text-sm text-white">${container.cpu_percent || 0}%</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-[11px] uppercase tracking-[0.2em] text-slate-500">Memória</p>
+                                            <p class="text-sm text-white">${container.memory_percent || 0}%</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-[11px] uppercase tracking-[0.2em] text-slate-500">Rede</p>
+                                            <p class="text-sm text-white">${container.network_tx_mb || 0} / ${container.network_rx_mb || 0} MB</p>
+                                        </div>
+                                    </div>
+                                `;
+                                containerHealthList.appendChild(card);
+                            });
+                        }
+                    }
+
+                    if (hostMetricsCtx) {
+                        const runtime = data.runtime || {};
+                        const host = runtime.host || {};
+                        const hostChart = Chart.getChart(hostMetricsCtx) || new Chart(hostMetricsCtx.getContext('2d'), {
+                            type: 'bar',
+                            data: {
+                                labels: ['CPU', 'Memória', 'Rede'],
+                                datasets: [{
+                                    label: 'Uso do host',
+                                    data: [host.cpu_percent || 0, host.memory_percent || 0, host.network_mbps || 0],
+                                    backgroundColor: ['#38bdf8', '#8b5cf6', '#22c55e'],
+                                    borderRadius: 8,
+                                }]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                plugins: { legend: { display: false } },
+                                scales: {
+                                    y: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.12)' } },
+                                    x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
+                                },
+                            }
+                        });
+                        hostChart.data.datasets[0].data = [host.cpu_percent || 0, host.memory_percent || 0, host.network_mbps || 0];
+                        hostChart.update();
+                    }
+                } catch (runtimeError) {
+                    console.warn('Falha ao renderizar runtime do dashboard', runtimeError);
+                }
+
+                const failedBackupsList = document.getElementById('failedBackupsList');
+                if (failedBackupsList) {
+                    failedBackupsList.innerHTML = '';
+                    const failures = Array.isArray(data.failures) ? data.failures : [];
+                    if (!failures.length) {
+                        failedBackupsList.innerHTML = '<div class="rounded-xl border border-amber-500/20 bg-slate-900/70 p-3 text-sm text-amber-200">Nenhum backup falho encontrado nas últimas execuções.</div>';
+                    } else {
+                        failures.forEach(item => {
+                            const card = document.createElement('div');
+                            card.className = 'rounded-xl border border-rose-500/20 bg-slate-900/70 p-4';
+                            const itemDatabase = item.database || 'Banco não informado';
+                            const itemServer = item.server || 'Servidor não informado';
+                            const itemStatus = item.status || 'Failed';
+                            const itemSummary = item.summary || 'Falha operacional sem resumo disponível.';
+                            const itemHint = item.hint || 'Revise os logs e tente novamente após corrigir a causa.';
+                            const itemDetails = item.error_details || '';
+                            card.innerHTML = `
+                                <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <p class="text-sm font-semibold text-white">${itemDatabase}</p>
+                                            <span class="rounded-full bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300">${itemStatus}</span>
+                                        </div>
+                                        <p class="mt-1 text-xs text-slate-400">${itemServer} · ${item.created_at || 'sem data'}</p>
+                                        <p class="mt-2 text-sm text-slate-300">${itemSummary}</p>
+                                        <p class="mt-1 text-xs text-slate-400">Dica: ${itemHint}</p>
+                                        ${itemDetails ? `<p class="mt-2 text-xs text-slate-500">${itemDetails}</p>` : ''}
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        ${item.retryable ? `<button class="retry-failed-backup rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200" data-backup-id="${item.id}">Retry</button>` : '<span class="text-xs text-slate-500">Retry indisponível</span>'}
+                                    </div>
+                                </div>
+                            `;
+                            failedBackupsList.appendChild(card);
+                        });
+                    }
+                }
+
+                // Renderiza modal de pontos de atenção
+                if (typeof renderAttentionPointsModal === 'function') {
+                    const attentionPoints = data.attention_points || [];
+                    renderAttentionPointsModal(attentionPoints);
+
+                    // Abertura automática ao carregar o dashboard (uma vez por sessão)
+                    if (alerts > 0 && !sessionStorage.getItem('attention_modal_auto_dismissed') && !window._attentionModalAutoOpened) {
+                        window._attentionModalAutoOpened = true;
+                        setTimeout(() => {
+                            if (typeof openAttentionModal === 'function') {
+                                openAttentionModal();
+                            }
+                        }, 600);
+                    }
+                }
+
+                document.querySelectorAll('.retry-failed-backup').forEach(button => {
+                    button.addEventListener('click', async () => {
+                        const backupId = button.getAttribute('data-backup-id');
+                        button.disabled = true;
+                        button.textContent = 'Enviando...';
+                        try {
+                            const response = await fetch(`/backups/retry_backup/${backupId}`, { method: 'POST', credentials: 'same-origin' });
+                            const payload = await response.json();
+                            alert(payload.message || 'Ação enviada.');
+                        } catch (error) {
+                            alert('Erro ao tentar reexecutar o backup.');
+                        } finally {
+                            button.disabled = false;
+                            button.textContent = 'Retry';
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.container-scale-button').forEach(button => {
+                    button.addEventListener('click', async () => {
+                        const containerName = button.getAttribute('data-container-name');
+                        const action = button.getAttribute('data-action');
+                        button.disabled = true;
+                        button.textContent = '…';
+                        try {
+                            const response = await fetch('/api/container_scale', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ container_name: containerName, action }),
+                                credentials: 'same-origin'
+                            });
+                            const payload = await response.json();
+                            alert(payload.message || 'Escala aplicada.');
+                        } catch (error) {
+                            alert('Não foi possível ajustar a escala do container.');
+                        } finally {
+                            button.disabled = false;
+                            button.textContent = action === 'up' ? '+' : '-';
+                        }
+                    });
+                });
+
+                try {
+                    const trafficCtx = document.getElementById('telemetryTrafficChart');
+                    if (trafficCtx) {
+                        const trafficChart = Chart.getChart(trafficCtx) || new Chart(trafficCtx.getContext('2d'), {
+                            type: 'line',
+                            data: {
+                                labels: data.traffic?.labels || [],
+                                datasets: [
+                                    {
+                                        label: 'Volume de dados processado',
+                                        data: data.traffic?.upload || [],
+                                        borderColor: '#22c55e',
+                                        backgroundColor: 'rgba(34, 197, 94, 0.16)',
+                                        fill: true,
+                                        tension: 0.4,
+                                        pointRadius: 0,
+                                    },
+                                    {
+                                        label: 'Velocidade de transferência',
+                                        data: data.traffic?.download || [],
+                                        borderColor: '#38bdf8',
+                                        backgroundColor: 'rgba(56, 189, 248, 0.16)',
+                                        fill: true,
+                                        tension: 0.4,
+                                        pointRadius: 0,
+                                    }
+                                ]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                plugins: { legend: { labels: { color: '#cbd5e1' } } },
+                                scales: {
+                                    x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.12)' } },
+                                    y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.12)' } },
+                                },
+                            }
+                        });
+                        trafficChart.data.labels = data.traffic?.labels || [];
+                        trafficChart.data.datasets[0].data = data.traffic?.upload || [];
+                        trafficChart.data.datasets[1].data = data.traffic?.download || [];
+                        trafficChart.update();
+                    }
+                } catch (trafficError) {
+                    console.warn('Falha ao renderizar gráfico de tráfego', trafficError);
+                }
+
+                try {
+                    const jobsCtx = document.getElementById('telemetryJobsChart');
+                    if (jobsCtx) {
+                        const jobsChart = Chart.getChart(jobsCtx) || new Chart(jobsCtx.getContext('2d'), {
+                            type: 'doughnut',
+                            data: {
+                                labels: ['Sucesso', 'Falhas', 'Executando'],
+                                datasets: [{
+                                    data: [data.jobs?.success || 0, data.jobs?.failed || 0, data.jobs?.running || 0],
+                                    backgroundColor: ['#22c55e', '#f43f5e', '#f59e0b'],
+                                    borderWidth: 0,
+                                }]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                plugins: { legend: { position: 'bottom', labels: { color: '#cbd5e1' } } },
+                            }
+                        });
+                        jobsChart.data.datasets[0].data = [data.jobs?.success || 0, data.jobs?.failed || 0, data.jobs?.running || 0];
+                        jobsChart.update();
+                    }
+                } catch (jobsError) {
+                    console.warn('Falha ao renderizar gráfico de jobs', jobsError);
+                }
+
+                try {
+                    const storageCtx = document.getElementById('telemetryStorageChart');
+                    if (storageCtx) {
+                        const storageChart = Chart.getChart(storageCtx) || new Chart(storageCtx.getContext('2d'), {
+                            type: 'doughnut',
+                            data: {
+                                labels: ['Usado', 'Livre'],
+                                datasets: [{
+                                    data: [data.storage?.total_used || 0, data.storage?.total_free || 0],
+                                    backgroundColor: ['#38bdf8', '#334155'],
+                                    borderWidth: 0,
+                                }]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                plugins: { legend: { position: 'bottom', labels: { color: '#cbd5e1' } } },
+                            }
+                        });
+                        storageChart.data.datasets[0].data = [data.storage?.total_used || 0, data.storage?.total_free || 0];
+                        storageChart.update();
+                    }
+                } catch (storageError) {
+                    console.warn('Falha ao renderizar gráfico de storage', storageError);
+                }
+            } catch (error) {
+                console.error('Erro ao carregar telemetria do dashboard', error);
+                dashboardLoadState.textContent = 'Não foi possível carregar os dados do dashboard no momento.';
+            }
+        };
+
+        // --- LÓGICA DO MODAL DE PONTOS DE ATENÇÃO ---
+        let currentAttentionPoints = [];
+        let currentAttentionFilter = 'all';
+
+        const attentionModal = document.getElementById('attentionPointsModal');
+        const attentionList = document.getElementById('attentionPointsList');
+        const modalAlertsCount = document.getElementById('modalAlertsCount');
+        const filterAllCount = document.getElementById('filterAllCount');
+        const filterFailuresCount = document.getElementById('filterFailuresCount');
+        const filterRunningCount = document.getElementById('filterRunningCount');
+        const dontShowAgainCheckbox = document.getElementById('dontShowAgainSession');
+
+        const openAttentionModal = () => {
+            if (attentionModal) {
+                attentionModal.classList.remove('hidden');
+                document.body.style.overflow = 'hidden';
+            }
+        };
+
+        const closeAttentionModal = () => {
+            if (attentionModal) {
+                attentionModal.classList.add('hidden');
+                document.body.style.overflow = '';
+                if (dontShowAgainCheckbox && dontShowAgainCheckbox.checked) {
+                    sessionStorage.setItem('attention_modal_auto_dismissed', '1');
+                }
+            }
+        };
+
+        const closeBtn = document.getElementById('closeAttentionModalBtn');
+        const dismissBtn = document.getElementById('dismissAttentionModalBtn');
+        if (closeBtn) closeBtn.addEventListener('click', closeAttentionModal);
+        if (dismissBtn) dismissBtn.addEventListener('click', closeAttentionModal);
+        if (attentionModal) {
+            attentionModal.addEventListener('click', (e) => {
+                if (e.target === attentionModal) closeAttentionModal();
+            });
+        }
+
+        const healthCard = document.getElementById('dashboardHealthCard');
+        if (healthCard) {
+            healthCard.addEventListener('click', () => {
+                openAttentionModal();
+            });
+        }
+
+        document.querySelectorAll('.attention-filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.attention-filter-btn').forEach(b => {
+                    b.classList.remove('bg-amber-500/20', 'text-amber-300', 'border-amber-500/40');
+                    b.classList.add('bg-slate-800', 'text-slate-300', 'border-slate-700');
+                });
+                btn.classList.remove('bg-slate-800', 'text-slate-300', 'border-slate-700');
+                btn.classList.add('bg-amber-500/20', 'text-amber-300', 'border-amber-500/40');
+                currentAttentionFilter = btn.getAttribute('data-filter') || 'all';
+                renderAttentionItems();
+            });
+        });
+
+        const renderAttentionItems = () => {
+            if (!attentionList) return;
+            attentionList.innerHTML = '';
+
+            const filtered = currentAttentionPoints.filter(item => {
+                if (currentAttentionFilter === 'all') return true;
+                return item.category === currentAttentionFilter;
+            });
+
+            if (!filtered.length) {
+                attentionList.innerHTML = `
+                    <div class="p-8 text-center text-slate-400">
+                        <svg class="w-12 h-12 mx-auto text-emerald-400 mb-2 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                        <p class="text-sm font-semibold text-slate-200">Nenhum ponto de atenção nesta categoria!</p>
+                        <p class="text-xs text-slate-500 mt-1">O ambiente de backups está operando com sucesso.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            filtered.forEach(item => {
+                const isFailure = item.severity === 'critical' || item.category === 'Falha';
+                const card = document.createElement('div');
+                card.className = `rounded-xl border ${isFailure ? 'border-rose-500/30 bg-rose-500/5' : 'border-amber-500/30 bg-amber-500/5'} p-4 transition hover:bg-slate-800/80`;
+                card.innerHTML = `
+                    <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+                        <div class="space-y-1 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${isFailure ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'}">
+                                    ${item.category}
+                                </span>
+                                <span class="text-sm font-bold text-white">${item.database || 'Banco não informado'}</span>
+                                <span class="text-xs text-slate-400">no servidor <strong class="text-slate-200 font-medium">${item.server || 'N/A'}</strong></span>
+                            </div>
+                            <p class="text-xs text-slate-400">${item.created_at || 'Data não disponível'}</p>
+                            <p class="text-sm text-slate-200 mt-1.5 font-medium">${item.summary || 'Atenção requerida para este processo.'}</p>
+                            ${item.hint ? `<p class="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5 mt-1.5 font-sans">💡 <strong>Dica prática:</strong> ${item.hint}</p>` : ''}
+                            ${item.error_details ? `<pre class="mt-2 text-[11px] font-mono text-slate-400 bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 overflow-x-auto max-h-24 whitespace-pre-wrap">${item.error_details}</pre>` : ''}
+                        </div>
+                        <div class="flex md:flex-col items-center md:items-end gap-2 shrink-0">
+                            ${item.details_url ? `<a href="${item.details_url}" class="rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:text-white transition inline-flex items-center gap-1 font-medium">Ver Log →</a>` : ''}
+                            ${item.retryable ? `<button class="retry-failed-backup rounded-lg border border-amber-500/40 bg-amber-500/20 hover:bg-amber-500/30 px-3 py-1.5 text-xs text-amber-200 transition font-medium" data-backup-id="${item.id}">Tentar Novamente</button>` : ''}
+                        </div>
+                    </div>
+                `;
+                attentionList.appendChild(card);
+            });
+
+            attentionList.querySelectorAll('.retry-failed-backup').forEach(button => {
+                button.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const backupId = button.getAttribute('data-backup-id');
+                    button.disabled = true;
+                    button.textContent = 'Enviando...';
+                    try {
+                        const response = await fetch(`/backups/retry_backup/${backupId}`, { method: 'POST', credentials: 'same-origin' });
+                        const payload = await response.json();
+                        alert(payload.message || 'Ação de retry enviada com sucesso.');
+                        renderTelemetry();
+                    } catch (error) {
+                        alert('Erro ao tentar reexecutar o backup.');
+                    } finally {
+                        button.disabled = false;
+                        button.textContent = 'Tentar Novamente';
+                    }
+                });
+            });
+        };
+
+        const renderAttentionPointsModal = (points) => {
+            currentAttentionPoints = Array.isArray(points) ? points : [];
+            const failures = currentAttentionPoints.filter(p => p.category === 'Falha').length;
+            const running = currentAttentionPoints.filter(p => p.category === 'Em Execução').length;
+            const total = currentAttentionPoints.length;
+
+            if (modalAlertsCount) modalAlertsCount.textContent = total;
+            if (filterAllCount) filterAllCount.textContent = total;
+            if (filterFailuresCount) filterFailuresCount.textContent = failures;
+            if (filterRunningCount) filterRunningCount.textContent = running;
+
+            renderAttentionItems();
+        };
+
+        renderTelemetry();
+        setInterval(renderTelemetry, 30000);
+    });
+</script>

@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Editar Agendamento</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl bg-gray-800 p-8 rounded-xl shadow-2xl border border-teal-600">
+        <div class="flex justify-between items-center mb-6">
+            <h1 class="text-3xl font-bold text-teal-400">Editar Agendamento</h1>
+            <a href="{{ url_for('main.index') }}" class="text-gray-400 hover:text-teal-400 transition duration-150">
+                &larr; Voltar
+            </a>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="mb-6 space-y-2">
+                    {% for category, message in messages %}
+                        <div class="p-4 rounded-lg {% if category == 'error' %}bg-red-900 text-red-100 border border-red-700{% else %}bg-green-900 text-green-100 border border-green-700{% endif %}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <div class="grid grid-cols-2 gap-4 mb-6">
+            <div class="p-4 bg-gray-700 rounded-lg border border-gray-600">
+                <p class="text-sm text-gray-400">Espaço Total Ocupado</p>
+                <p class="text-2xl font-bold text-teal-400">{{ total_backup_size }}</p>
+            </div>
+            <div class="p-4 bg-gray-700 rounded-lg border border-gray-600">
+                <p class="text-sm text-gray-400">Total de Backups</p>
+                <p class="text-2xl font-bold text-white">{{ schedule.backups.count() }}</p>
+            </div>
+        </div>
+
+        <form action="#" method="POST" class="p-6 bg-gray-700 rounded-lg space-y-4">
+            <div>
+                <label for="schedule_name" class="block text-sm font-medium text-gray-300">Nome do Agendamento</label>
+                <input type="text" name="name" id="schedule_name" required class="mt-1 block w-full p-2 bg-gray-600 border-gray-500 rounded-md" value="{{ schedule.name }}">
+            </div>
+            <div>
+                <label for="schedule_server" class="block text-sm font-medium text-gray-300">Servidor</label>
+                <select name="server_id" id="schedule_server" required class="mt-1 block w-full p-2 bg-gray-600 border-gray-500 rounded-md">
+                    {% for server in servers %}
+                        <option value="{{ server.id }}" {% if server.id == schedule.server_id %}selected{% endif %}>{{ server.name }} ({{ server.host }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div id="schedule_mode_div" class="{% if schedule.server.db_type == 'sqlserver' %}hidden{% endif %}">
+                <label class="block text-sm font-medium text-gray-300 mb-1">Modo de Backup</label>
+                <div class="flex space-x-4 mt-2">
+                    <label class="inline-flex items-center"><input type="radio" name="mode" value="logical" {% if schedule.mode == 'logical' %}checked{% endif %} class="form-radio text-teal-500 bg-gray-600 border-gray-500 schedule-mode"> <span class="ml-2 text-gray-300">Lógico (pg_dump)</span></label>
+                    <label class="inline-flex items-center"><input type="radio" name="mode" value="physical" {% if schedule.mode == 'physical' %}checked{% endif %} class="form-radio text-teal-500 bg-gray-600 border-gray-500 schedule-mode"> <span class="ml-2 text-gray-300">Físico (pg_basebackup)</span></label>
+                    <label class="inline-flex items-center"><input type="radio" name="mode" value="wal" {% if schedule.mode == 'wal' %}checked{% endif %} class="form-radio text-teal-500 bg-gray-600 border-gray-500 schedule-mode"> <span class="ml-2 text-gray-300">WAL (Logs)</span></label>
+                </div>
+            </div>
+            <div id="schedule_sql_info_div" class="{% if schedule.server.db_type != 'sqlserver' %}hidden{% endif %} p-3 bg-blue-900/20 border border-blue-700/50 rounded-lg mb-4">
+                <p class="text-sm text-blue-300">Agendamento SQL Server</p>
+                <p class="text-xs text-gray-400">Executará backups nativos (.bak) no servidor.</p>
+            </div>
+            <div id="schedule_backup_type_div" class="{% if schedule.server.db_type != 'sqlserver' and (schedule.server.db_type != 'postgres' or schedule.mode != 'physical') %}hidden{% endif %}">
+                <label class="block text-sm font-medium text-gray-300 mb-1">Estratégia de Backup</label>
+                <select name="backup_type" id="backup_type" class="mt-1 block w-full p-2 bg-gray-600 border-gray-500 rounded-md text-white">
+                    <option value="full" {% if schedule.backup_type == 'full' %}selected{% endif %}>Full (Completo Sempre)</option>
+                    <option value="diff" {% if schedule.backup_type == 'diff' %}selected{% endif %}>Diferencial (Baseado no último Full)</option>
+                    <option value="incr" {% if schedule.backup_type == 'incr' %}selected{% endif %}>Incremental (Baseado no último Backup)</option>
+                    <option value="auto_full_sunday" {% if schedule.backup_type == 'auto_full_sunday' %}selected{% endif %}>Inteligente (Full Dom / Incr Seg-Sáb)</option>
+                    <option value="smart_sql_server" {% if schedule.backup_type == 'smart_sql_server' %}selected{% endif %}>Smart GFS (Full Dia X + Diff + Logs)</option>
+                </select>
+            </div>
+            <div id="schedule_smart_sql_options" class="{% if schedule.backup_type != 'smart_sql_server' %}hidden{% endif %} bg-blue-900/20 p-3 rounded-lg border border-blue-700/50 space-y-3">
+                <div>
+                    <label class="block text-xs font-medium text-blue-300 mb-1">Dia do Backup FULL</label>
+                    <select name="full_backup_day" class="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1 text-sm text-white">
+                        <option value="0" {% if schedule.full_backup_day == 0 %}selected{% endif %}>Segunda-feira</option>
+                        <option value="1" {% if schedule.full_backup_day == 1 %}selected{% endif %}>Terça-feira</option>
+                        <option value="2" {% if schedule.full_backup_day == 2 %}selected{% endif %}>Quarta-feira</option>
+                        <option value="3" {% if schedule.full_backup_day == 3 %}selected{% endif %}>Quinta-feira</option>
+                        <option value="4" {% if schedule.full_backup_day == 4 %}selected{% endif %}>Sexta-feira</option>
+                        <option value="5" {% if schedule.full_backup_day == 5 %}selected{% endif %}>Sábado</option>
+                        <option value="6" {% if schedule.full_backup_day == 6 %}selected{% endif %}>Domingo</option>
+                    </select>
+                    <p class="text-[10px] text-gray-400 mt-1">Nos outros dias selecionados, será feito backup <b>Diferencial</b>.</p>
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-blue-300 mb-1">Backup de Log (PITR)</label>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-gray-400">A cada</span>
+                        <input type="number" name="log_backup_interval_minutes" value="{{ schedule.log_backup_interval_minutes or '' }}" class="w-20 bg-gray-700 border border-gray-600 rounded px-2 py-1 text-sm text-white" placeholder="Min" min="5">
+                        <span class="text-xs text-gray-400">minutos</span>
+                    </div>
+                    <p class="text-[10px] text-gray-400 mt-1">Deixe em branco para desativar. Mínimo: 5 min para evitar sobrecarga.</p>
+                </div>
+            </div>
+            <div id="schedule_db_container">
+                <label class="block text-sm font-medium text-gray-300">Bases de Dados</label>
+                <div id="schedule_db_list" class="mt-2 p-3 bg-gray-600 rounded-md max-h-40 overflow-y-auto space-y-2">
+                    </div>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-300">Frequência</label>
+                <div class="mt-2 flex flex-wrap gap-4">
+                    <label><input type="radio" name="frequency" value="daily" {% if schedule.frequency == 'daily' or not schedule.frequency %}checked{% endif %} class="mr-1"> Diário</label>
+                    <label><input type="radio" name="frequency" value="weekly" {% if schedule.frequency == 'weekly' %}checked{% endif %} class="mr-1"> Semanal</label>
+                    <label><input type="radio" name="frequency" value="monthly" {% if schedule.frequency == 'monthly' %}checked{% endif %} class="mr-1"> Mensal</label>
+                    <label><input type="radio" name="frequency" value="interval" {% if schedule.frequency == 'interval' %}checked{% endif %} class="mr-1"> Intervalo (Periódico)</label>
+                </div>
+            </div>
+            <div id="weekly_options" class="{% if schedule.frequency != 'weekly' %}hidden{% endif %}">
+                <label class="block text-sm font-medium text-gray-300">Dias da Semana</label>
+                <div class="grid grid-cols-4 gap-2 mt-2 text-xs">
+                    {% set scheduled_days = schedule.day_of_week.split(',') if schedule.day_of_week else [] %}
+                    <label><input type="checkbox" name="day_of_week" value="0" {% if '0' in scheduled_days %}checked{% endif %} class="mr-1"> Seg</label>
+                    <label><input type="checkbox" name="day_of_week" value="1" {% if '1' in scheduled_days %}checked{% endif %} class="mr-1"> Ter</label>
+                    <label><input type="checkbox" name="day_of_week" value="2" {% if '2' in scheduled_days %}checked{% endif %} class="mr-1"> Qua</label>
+                    <label><input type="checkbox" name="day_of_week" value="3" {% if '3' in scheduled_days %}checked{% endif %} class="mr-1"> Qui</label>
+                    <label><input type="checkbox" name="day_of_week" value="4" {% if '4' in scheduled_days %}checked{% endif %} class="mr-1"> Sex</label>
+                    <label><input type="checkbox" name="day_of_week" value="5" {% if '5' in scheduled_days %}checked{% endif %} class="mr-1"> Sáb</label>
+                    <label><input type="checkbox" name="day_of_week" value="6" {% if '6' in scheduled_days %}checked{% endif %} class="mr-1"> Dom</label>
+                </div>
+            </div>
+            <div id="monthly_options" class="{% if schedule.frequency != 'monthly' %}hidden{% endif %}">
+                <label for="day_of_month" class="block text-sm font-medium text-gray-300">Dia do Mês</label>
+                <input type="number" name="day_of_month" id="day_of_month" min="1" max="31" class="mt-1 block w-full p-2 bg-gray-600 border-gray-500 rounded-md" value="{{ schedule.day_of_month or 1 }}">
+            </div>
+            {% set cron_parts = schedule.cron_expression.split(' ') if schedule.cron_expression else [] %}
+            {% set default_val = 15 %}
+            {% set default_unit = 'minutes' %}
+            {% if schedule.frequency == 'interval' and cron_parts|length >= 5 %}
+                {% if '*/' in cron_parts[0] %}
+                    {% set default_val = cron_parts[0].replace('*/', '') %}
+                    {% set default_unit = 'minutes' %}
+                {% elif '*/' in cron_parts[1] %}
+                    {% set default_val = cron_parts[1].replace('*/', '') %}
+                    {% set default_unit = 'hours' %}
+                {% endif %}
+            {% endif %}
+            <div id="interval_options" class="{% if schedule.frequency != 'interval' %}hidden{% endif %} space-y-2">
+                <label class="block text-sm font-medium text-gray-300">A cada</label>
+                <div class="flex gap-2">
+                    <input type="number" name="interval_value" min="1" class="w-24 p-2 bg-gray-600 border-gray-500 rounded-md text-white" placeholder="Ex: 15" value="{{ default_val }}">
+                    <select name="interval_unit" class="flex-1 p-2 bg-gray-600 border-gray-500 rounded-md text-white">
+                        <option value="minutes" {% if default_unit == 'minutes' %}selected{% endif %}>Minuto(s)</option>
+                        <option value="hours" {% if default_unit == 'hours' %}selected{% endif %}>Hora(s)</option>
+                    </select>
+                </div>
+                <p class="text-xs text-gray-400">Ideal para coletas frequentes de logs WAL.</p>
+            </div>
+            <div id="time_option_container" class="{% if schedule.frequency == 'interval' %}hidden{% endif %}">
+                <label for="execute_time" class="block text-sm font-medium text-gray-300">Horário de Execução</label>
+                <input type="time" name="execute_time" id="execute_time" {% if schedule.frequency != 'interval' %}required{% endif %} value="{% if schedule.execute_time %}{{ schedule.execute_time.strftime('%H:%M') }}{% endif %}" class="mt-1 block w-full p-2 bg-gray-600 border-gray-500 rounded-md">
+            </div>
+            <div>
+                <label for="schedule_version" class="block text-sm font-medium text-gray-300">Versão do PostgreSQL (Opcional)</label>
+                <input type="text" name="server_version" id="schedule_version" class="mt-1 block w-full p-2 bg-gray-700 border-gray-600 rounded-md" value="{{ schedule.server_version or '' }}" placeholder="Ex: 14 ou 15.3">
+            </div>
+            <div>
+                <label for="schedule_compression" class="block text-sm font-medium text-gray-300">Compactação</label>
+                <select name="compression" id="schedule_compression" class="mt-1 block w-full p-2 bg-gray-600 border-gray-500 rounded-md text-white">
+                    <option value="gzip" {% if schedule.compression == 'gzip' or not schedule.compression %}selected{% endif %}>Gzip (.gz / .zip - Padrão)</option>
+                    <option value="zstd" {% if schedule.compression == 'zstd' %}selected{% endif %}>Zstandard (.zst / Alta Velocidade)</option>
+                    <option value="none" {% if schedule.compression == 'none' %}selected{% endif %}>Sem Compactação</option>
+                </select>
+                <p class="mt-1 text-xs text-gray-400">Zstandard oferece máxima velocidade de I/O e suporte multi-thread.</p>
+            </div>
+            <div>
+                <label for="schedule_parallelism" class="block text-sm font-medium text-gray-300">Paralelismo (Jobs)</label>
+                <input type="number" name="parallelism" id="schedule_parallelism" class="mt-1 block w-full p-2 bg-gray-600 border-gray-500 rounded-md" value="{{ schedule.parallelism or 1 }}" min="1">
+            </div>
+            <div>
+                <label for="pg_cpu_limit_percent" class="block text-sm font-medium text-gray-300">Limite de CPU (%)</label>
+                <input type="number" name="pg_cpu_limit_percent" id="pg_cpu_limit_percent" class="mt-1 block w-full p-2 bg-gray-600 border-gray-500 rounded-md" value="{{ schedule.pg_cpu_limit_percent or '' }}" min="1" max="100" placeholder="Ex: 50">
+                <p class="mt-1 text-xs text-gray-400">Opcional. Limita o uso de CPU do processo de backup. Requer a ferramenta <b>cpulimit</b> instalada no servidor. Se usar paralelismo, o limite é aplicado ao processo principal.</p>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-300">Repositório de Backup</label>
+                <div class="mt-2 flex flex-wrap gap-4">
+                    <label class="inline-flex items-center text-sm text-gray-300">
+                        <input type="radio" name="schedule_storage_mode" value="local" class="mr-2 schedule-storage-mode" {% if not schedule.cloud_storage_id %}checked{% endif %}> Local
+                    </label>
+                    <label class="inline-flex items-center text-sm text-gray-300">
+                        <input type="radio" name="schedule_storage_mode" value="cloud" class="mr-2 schedule-storage-mode" {% if schedule.cloud_storage_id %}checked{% endif %}> Local + Nuvem
+                    </label>
+                </div>
+                <select name="cloud_storage_id" id="edit_schedule_cloud_select" class="mt-2 block w-full p-2 bg-gray-600 border-gray-500 rounded-md" {% if not schedule.cloud_storage_id %}disabled{% endif %}>
+                    <option value="">Nenhum (Apenas Local)</option>
+                    {% for cloud_storage in cloud_storages %}
+                        <option value="{{ cloud_storage.id }}" {% if schedule.cloud_storage_id == cloud_storage.id %}selected{% endif %}>{{ cloud_storage.name }} ({{ cloud_storage.provider }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label for="retention_days" class="block text-sm font-medium text-gray-300">Retenção (Dias)</label>
+                <input type="number" name="retention_days" id="retention_days" class="mt-1 block w-full p-2 bg-gray-600 border-gray-500 rounded-md" value="{{ schedule.retention_days or '' }}" min="1">
+                <p class="mt-1 text-xs text-gray-400">Dias para manter os backups. Deixe em branco para manter indefinidamente.</p>
+            </div>
+            <div class="flex items-center">
+                <input type="checkbox" name="encryption_enabled" id="edit_schedule_encryption" class="w-4 h-4 text-teal-600 bg-gray-600 border-gray-500 rounded focus:ring-teal-500 focus:ring-offset-gray-800" {% if schedule.encryption_enabled %}checked{% endif %}>
+                <label for="edit_schedule_encryption" class="ml-2 text-sm font-medium text-gray-300">Criptografar arquivo (AES-256)</label>
+            </div>
+            <button type="submit" class="w-full py-3 px-4 rounded-lg text-white bg-emerald-600 hover:bg-emerald-500">Salvar Alterações</button>
+        </form>
+
+        {% if schedule.id %}
+        <form id="cleanup-form" action="#" method="POST" class="hidden"></form>
+        {% endif %}
+    </div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const scheduleServerSelect = document.getElementById('schedule_server');
+        const dbContainer = document.getElementById('schedule_db_container');
+        const dbList = document.getElementById('schedule_db_list');
+        const scheduledDbs = "{{ schedule.database_names or '' }}".split(',');
+
+        const serversData = {
+            {% for server in servers %}
+            "{{ server.id }}": {{ server.to_dict() | tojson | safe }},
+            {% endfor %}
+        };
+
+        async function loadAndCheckDatabases(serverId) {
+            const currentMode = document.querySelector('.schedule-mode:checked');
+            const modeVal = currentMode ? currentMode.value : 'logical';
+            if (modeVal === 'physical' || modeVal === 'wal') {
+                dbContainer.classList.add('hidden');
+                return;
+            }
+
+            dbContainer.classList.add('hidden');
+            dbList.innerHTML = '<p class="text-gray-400">Carregando...</p>';
+
+            if (!serverId) return;
+
+            try {
+                const response = await fetch(`/api/databases/${serverId}`);
+                const dbs = await response.json();
+                if (dbs.error) throw new Error(dbs.error);
+
+                dbList.innerHTML = `
+                    <label class="flex items-center space-x-2">
+                        <input type="checkbox" id="select_all_dbs" class="rounded">
+                        <span>Selecionar Todos</span>
+                    </label>
+                `;
+                dbs.forEach(dbName => {
+                    const isChecked = scheduledDbs.includes(dbName);
+                    const label = document.createElement('label');
+                    label.className = 'flex items-center space-x-2';
+                    label.innerHTML = `<input type="checkbox" name="database_names" value="${dbName}" class="rounded db-checkbox" ${isChecked ? 'checked' : ''}> <span>${dbName}</span>`;
+                    dbList.appendChild(label);
+                });
+                dbContainer.classList.remove('hidden');
+
+                document.getElementById('select_all_dbs').addEventListener('change', function() {
+                    document.querySelectorAll('.db-checkbox').forEach(cb => cb.checked = this.checked);
+                });
+
+            } catch (error) {
+                // Se a API falhar (servidor inacessível), mostra os bancos já salvos no agendamento
+                // para evitar que o usuário salve com a lista vazia sem perceber
+                const savedDbs = scheduledDbs.filter(d => d && d.trim() !== '');
+                if (savedDbs.length > 0) {
+                    dbList.innerHTML = `<p class="text-yellow-400 text-xs mb-2">⚠️ Servidor inacessível. Exibindo bancos salvos anteriormente. Desmarque para remover.</p>`;
+                    savedDbs.forEach(dbName => {
+                        const label = document.createElement('label');
+                        label.className = 'flex items-center space-x-2';
+                        label.innerHTML = `<input type="checkbox" name="database_names" value="${dbName}" class="rounded db-checkbox" checked> <span>${dbName}</span>`;
+                        dbList.appendChild(label);
+                    });
+                } else {
+                    dbList.innerHTML = `<p class="text-red-400">⚠️ Não foi possível carregar bases: ${error.message}. Nenhum banco salvo anteriormente.</p>`;
+                }
+                dbContainer.classList.remove('hidden');
+            }
+        }
+
+        const backupTypeDiv = document.getElementById('schedule_backup_type_div');
+        const smartSqlOptions = document.getElementById('schedule_smart_sql_options');
+        const sqlInfoDiv = document.getElementById('schedule_sql_info_div');
+        const modeDiv = document.getElementById('schedule_mode_div');
+        const backupTypeSelect = document.getElementById('backup_type');
+
+        function updateUIForServer(serverId) {
+            if (!serverId || !serversData[serverId]) return;
+            const server = serversData[serverId];
+            const isSql = server.db_type === 'sqlserver';
+
+            if (isSql) {
+                modeDiv.classList.add('hidden');
+                sqlInfoDiv.classList.remove('hidden');
+                backupTypeDiv.classList.remove('hidden');
+                if (backupTypeSelect.value === 'smart_sql_server') {
+                    smartSqlOptions.classList.remove('hidden');
+                } else {
+                    smartSqlOptions.classList.add('hidden');
+                }
+            } else {
+                modeDiv.classList.remove('hidden');
+                sqlInfoDiv.classList.add('hidden');
+                
+                const isPostgres = server.db_type === 'postgres';
+                const activeModeRadio = document.querySelector('.schedule-mode:checked');
+                const isPhysical = activeModeRadio && activeModeRadio.value === 'physical';
+                if (isPostgres && isPhysical) {
+                    backupTypeDiv.classList.remove('hidden');
+                    if (backupTypeSelect.value === 'smart_sql_server') {
+                        smartSqlOptions.classList.remove('hidden');
+                    } else {
+                        smartSqlOptions.classList.add('hidden');
+                    }
+                } else {
+                    backupTypeDiv.classList.add('hidden');
+                    smartSqlOptions.classList.add('hidden');
+                }
+            }
+        }
+
+        scheduleServerSelect.addEventListener('change', () => {
+            loadAndCheckDatabases(scheduleServerSelect.value);
+            updateUIForServer(scheduleServerSelect.value);
+        });
+
+        if (backupTypeSelect) {
+            backupTypeSelect.addEventListener('change', function() {
+                if (this.value === 'smart_sql_server') {
+                    smartSqlOptions.classList.remove('hidden');
+                } else {
+                    smartSqlOptions.classList.add('hidden');
+                }
+            });
+        }
+
+        const scheduleModeRadios = document.querySelectorAll('.schedule-mode');
+        scheduleModeRadios.forEach(radio => {
+            radio.addEventListener('change', function() {
+                const serverId = scheduleServerSelect.value;
+                const server = serversData[serverId];
+                const isPostgres = server && server.db_type === 'postgres';
+
+                if (this.value === 'physical' || this.value === 'wal') {
+                    dbContainer.classList.add('hidden');
+                    if (this.value === 'physical' && isPostgres) {
+                        backupTypeDiv.classList.remove('hidden');
+                    } else {
+                        backupTypeDiv.classList.add('hidden');
+                    }
+                } else {
+                    dbContainer.classList.remove('hidden');
+                    backupTypeDiv.classList.add('hidden');
+                    loadAndCheckDatabases(scheduleServerSelect.value);
+                }
+            });
+        });
+
+        const weeklyOptions = document.getElementById('weekly_options');
+        const monthlyOptions = document.getElementById('monthly_options');
+        const cronOptions = document.getElementById('cron_options');
+        const storageModeRadios = document.querySelectorAll('.schedule-storage-mode');
+        const cloudStorageSelect = document.getElementById('edit_schedule_cloud_select');
+
+        function toggleCloudStorageSelect() {
+            if (!cloudStorageSelect) return;
+            const useCloud = Array.from(storageModeRadios).some(radio => radio.checked && radio.value === 'cloud');
+            cloudStorageSelect.disabled = !useCloud;
+        }
+
+        storageModeRadios.forEach(radio => radio.addEventListener('change', toggleCloudStorageSelect));
+        toggleCloudStorageSelect();
+
+        const intervalOptions = document.getElementById('interval_options');
+        const timeOptionContainer = document.getElementById('time_option_container');
+
+        document.querySelectorAll('input[name="frequency"]').forEach(radio => {
+            radio.addEventListener('change', function() {
+                const isWeekly = this.value === 'weekly';
+                const isMonthly = this.value === 'monthly';
+                const isInterval = this.value === 'interval';
+                weeklyOptions.classList.toggle('hidden', !isWeekly);
+                monthlyOptions.classList.toggle('hidden', !isMonthly);
+                if (intervalOptions) intervalOptions.classList.toggle('hidden', !isInterval);
+                if (timeOptionContainer) timeOptionContainer.classList.toggle('hidden', isInterval);
+                const executeTimeInput = document.getElementById('execute_time');
+                if (executeTimeInput) {
+                    if (isInterval) executeTimeInput.removeAttribute('required');
+                    else executeTimeInput.setAttribute('required', '');
+                }
+                if (cronOptions) cronOptions.classList.toggle('hidden', this.value !== 'cron');
+            });
+        });
+
+        loadAndCheckDatabases(scheduleServerSelect.value);
+        updateUIForServer(scheduleServerSelect.value);
+        
+        const currentMode = document.querySelector('.schedule-mode:checked');
+        if (currentMode && (currentMode.value === 'physical' || currentMode.value === 'wal')) {
+            dbContainer.classList.add('hidden');
+        }
+
+        // CORREÇÃO: Validação em tempo real do limite de CPU na UI para blindar o input contra estouros manual
+        const cpuInput = document.getElementById('pg_cpu_limit_percent');
+        if (cpuInput) {
+            cpuInput.addEventListener('input', function() {
+                if (this.value > 100) this.value = 100;
+                if (this.value < 0) this.value = '';
+            });
+        }
+    });
+    </script>
+</body>
+</html>

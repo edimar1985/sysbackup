@@ -1,0 +1,310 @@
+<div class="flex justify-between items-center mb-4">
+    <h2 class="text-xl font-semibold text-cyan-400 flex items-center gap-2">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+        Agendamentos
+    </h2>
+    <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2">
+            <label for="scheduleServerFilter" class="text-xs font-medium text-slate-400">Servidor:</label>
+            <select id="scheduleServerFilter" class="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-2 focus:ring-emerald-500 focus:border-emerald-500">
+                <option value="all">Todos os Servidores</option>
+                {% for id, s in servers.items() %}
+                <option value="{{ id }}">{{ s.name }} ({{ s.host }})</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="flex items-center gap-2">
+            <label for="scheduleModeFilter" class="text-xs font-medium text-slate-400">Modo:</label>
+            <select id="scheduleModeFilter" class="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-2 focus:ring-emerald-500 focus:border-emerald-500">
+                <option value="all">Todos os Modos</option>
+                <option value="logical">Lógico / Dump</option>
+                <option value="physical">Físico</option>
+                <option value="wal">WAL</option>
+            </select>
+        </div>
+        <div class="flex items-center gap-2">
+            <label for="scheduleStatusFilter" class="text-xs font-medium text-slate-400">Status:</label>
+            <select id="scheduleStatusFilter" class="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-2 focus:ring-emerald-500 focus:border-emerald-500">
+                <option value="all">Todos os Status</option>
+                <option value="active">Ativos</option>
+                <option value="inactive">Inativos</option>
+            </select>
+        </div>
+        <button id="runRetentionAllBtn" title="Executar limpeza de retenção agora em todos os agendamentos" class="bg-slate-800 hover:bg-slate-700 text-amber-400 border border-amber-500/30 px-3 py-2 rounded-lg text-sm font-medium shadow-md transition-colors flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+            Limpar Retenção
+        </button>
+        <button onclick="document.getElementById('add-schedule-modal').classList.remove('hidden')" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-medium shadow-lg transition-colors">
+            Novo Agendamento
+        </button>
+    </div>
+</div>
+
+<div class="dash-card rounded-xl overflow-hidden">
+    <div class="tab-table-scroll" style="max-height: calc(100vh - 200px);">
+        <table id="schedulesTable" class="min-w-full divide-y divide-slate-700/50">
+            <thead class="bg-slate-900/40">
+                <tr>
+                    <th data-sort-key="id" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>ID</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th data-sort-key="name" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>Nome</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th data-sort-key="server_name" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>Servidor</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th data-sort-key="mode" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>Modo</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th data-sort-key="frequency" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>Frequência</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th data-sort-key="execute_time" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>Horário</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th data-sort-key="retention_days" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>Retenção</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th data-sort-key="last_duration" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>Última Duração</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th data-sort-key="latest_backup_id" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>Log</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th data-sort-key="is_active" class="sort-header px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider cursor-pointer hover:text-cyan-400 select-none">
+                        <div class="flex items-center gap-1"><span>Status</span><span class="sort-icon text-[10px]">↕</span></div>
+                    </th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Ações</th>
+                </tr>
+            </thead>
+            <tbody id="schedulesTableBody" class="divide-y divide-slate-700/50 bg-transparent"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal de Adicionar Agendamento (Simplificado, idealmente seria outro partial ou carregado via AJAX) -->
+<div id="add-schedule-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-90 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-800 p-6 rounded-xl w-full max-w-2xl border border-slate-700 relative max-h-[90vh] overflow-y-auto">
+        <button onclick="document.getElementById('add-schedule-modal').classList.add('hidden')" class="absolute top-4 right-4 text-slate-400 hover:text-white">&times;</button>
+        <h3 class="text-lg font-bold text-white mb-4">Novo Agendamento</h3>
+        <form id="addScheduleForm" action="/schedules/add_schedule" method="POST" class="space-y-4" onsubmit="return false;">
+            <!-- Name -->
+            <div>
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Nome do Agendamento</label>
+                <input type="text" name="name" required class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500">
+            </div>
+
+            <!-- Server -->
+            <div>
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Servidor</label>
+                <select name="server_id" id="schedule_server" required class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500">
+                    <option value="" disabled selected>Selecione...</option>
+                    {% for id, s in servers.items() %}
+                    <option value="{{ id }}">{{ s.name }} ({{ s.host }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Mode -->
+            <div id="schedule_mode_div">
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Modo</label>
+                <div class="flex gap-4">
+                    <label class="flex items-center"><input type="radio" name="mode" value="logical" class="schedule-mode text-emerald-500" checked> <span class="ml-2 text-sm text-slate-300">Lógico</span></label>
+                    <label class="flex items-center"><input type="radio" name="mode" value="physical" class="schedule-mode text-emerald-500"> <span class="ml-2 text-sm text-slate-300">Físico</span></label>
+                    <label class="flex items-center"><input type="radio" name="mode" value="wal" class="schedule-mode text-emerald-500"> <span class="ml-2 text-sm text-slate-300">WAL</span></label>
+                </div>
+            </div>
+
+            <!-- Tipo de Backup -->
+            <div id="schedule_backup_type_div" class="hidden">
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Estratégia de Backup</label>
+                <select name="backup_type" id="schedule_backup_type" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500">
+                    <option value="full" selected>Full (Completo Sempre)</option>
+                    <option value="diff">Diferencial (Baseado no último Full)</option>
+                    <option value="incr">Incremental (Baseado no último Backup)</option>
+                    <option value="auto_full_sunday">Inteligente (Full Dom / Incr Seg-Sáb)</option>
+                    <option value="smart_sql_server">Smart GFS (Full Dia X + Diff + Logs)</option>
+                </select>
+            </div>
+
+            <div id="schedule_smart_sql_options" class="hidden bg-slate-800/50 p-3 rounded-lg border border-slate-600/50 mt-2 space-y-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Dia do Backup FULL</label>
+                    <select name="full_backup_day" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm text-white focus:ring-emerald-500">
+                        <option value="0">Segunda-feira</option>
+                        <option value="1">Terça-feira</option>
+                        <option value="2">Quarta-feira</option>
+                        <option value="3">Quinta-feira</option>
+                        <option value="4">Sexta-feira</option>
+                        <option value="5" selected>Sábado</option>
+                        <option value="6">Domingo</option>
+                    </select>
+                    <p class="text-[10px] text-slate-500 mt-1">Nos outros dias selecionados, será feito backup <b>Diferencial</b>.</p>
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Backup de Log (PITR)</label>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-slate-400">A cada</span>
+                        <input type="number" name="log_backup_interval_minutes" class="w-20 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm text-white focus:ring-emerald-500" placeholder="Min" min="5">
+                        <span class="text-xs text-slate-400">minutos</span>
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-1">Deixe em branco para desativar. Mínimo: 5 min para evitar sobrecarga.</p>
+                </div>
+            </div>
+
+            <!-- Databases (Dynamic) -->
+            <div id="schedule_db_container" class="hidden">
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Bancos de Dados</label>
+                <div id="schedule_db_list" class="max-h-32 overflow-y-auto bg-slate-900 border border-slate-600 rounded p-2 text-sm text-slate-300 space-y-1">
+                    <!-- Populated via JS -->
+                </div>
+            </div>
+
+            <!-- Frequency -->
+            <div class="grid grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Frequência</label>
+                    <select name="frequency" id="schedule_frequency" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500">
+                        <option value="daily">Diário</option>
+                        <option value="weekly">Semanal</option>
+                        <option value="monthly">Mensal</option>
+                        <option value="interval">Intervalo (Periódico)</option>
+                    </select>
+                </div>
+                <div id="time_option_container">
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Horário</label>
+                    <div class="flex gap-2">
+                        <input type="time" name="execute_time" required class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500">
+                        <button type="button" id="schedule_suggest_time_btn" class="hidden px-2 py-1 bg-blue-600 text-white text-xs rounded" title="Sugerir melhor horário (IA)">✨</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Weekly/Monthly/Interval Options -->
+            <div id="interval_options" class="hidden space-y-2">
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Executar A Cada</label>
+                <div class="flex gap-2">
+                    <input type="number" name="interval_value" min="1" class="w-24 bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500" placeholder="Ex: 15" value="15">
+                    <select name="interval_unit" class="flex-1 bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500">
+                        <option value="minutes" selected>Minuto(s)</option>
+                        <option value="hours">Hora(s)</option>
+                    </select>
+                </div>
+                <p class="text-[10px] text-slate-500">Ideal para coletas frequentes de logs WAL.</p>
+            </div>
+            <div id="weekly_options" class="hidden">
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Dias da Semana</label>
+                <div class="flex gap-2 flex-wrap">
+                    {% for i, day in [(0,'Seg'), (1,'Ter'), (2,'Qua'), (3,'Qui'), (4,'Sex'), (5,'Sáb'), (6,'Dom')] %}
+                    <label class="flex items-center"><input type="checkbox" name="day_of_week" value="{{ i }}" class="text-emerald-500 rounded"> <span class="ml-1 text-sm text-slate-300">{{ day }}</span></label>
+                    {% endfor %}
+                </div>
+            </div>
+            <div id="monthly_options" class="hidden">
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Dia do Mês</label>
+                <input type="number" name="day_of_month" min="1" max="31" class="w-20 bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500">
+            </div>
+
+            <!-- Cloud Storage Mode -->
+            <div>
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Armazenamento</label>
+                <div class="flex gap-4 mb-2">
+                    <label class="flex items-center text-slate-300"><input type="radio" name="schedule_storage_mode" id="schedule_storage_local" value="local" class="mr-2" checked> Apenas Local</label>
+                    <label class="flex items-center text-slate-300"><input type="radio" name="schedule_storage_mode" id="schedule_storage_cloud" value="cloud" class="mr-2"> Local + Nuvem</label>
+                </div>
+                <select name="cloud_storage_id" id="add_schedule_cloud_select" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500" disabled>
+                    <option value="">Nenhum (Apenas Local)</option>
+                    {% for cs in cloud_storages %}
+                    <option value="{{ cs.id }}">{{ cs.name }} ({{ cs.provider }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Compactação -->
+            <div id="schedule_compression_div">
+                <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Compactação</label>
+                <select name="compression" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500">
+                    <option value="gzip" selected>Gzip (.gz / .zip - Padrão)</option>
+                    <option value="zstd">Zstandard (.zst / Alta Velocidade)</option>
+                    <option value="none">Sem Compactação</option>
+                </select>
+                <p class="text-[10px] text-slate-500 mt-1">Zstandard oferece máxima velocidade de I/O e suporte multi-thread.</p>
+            </div>
+
+            <!-- Advanced Options -->
+            <div class="grid grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Retenção (Dias)</label>
+                    <input type="number" name="retention_days" min="1" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500" placeholder="Ex: 30">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Paralelismo</label>
+                    <input type="number" name="parallelism" value="1" min="1" max="16" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:ring-emerald-500">
+                </div>
+            </div>
+
+            <div class="flex gap-4 pt-2">
+                <label class="flex items-center"><input type="checkbox" name="encryption_enabled" class="text-emerald-500 rounded"> <span class="ml-2 text-sm text-slate-300">Criptografia</span></label>
+                <label class="flex items-center"><input type="checkbox" name="deduplication_enabled" class="text-emerald-500 rounded"> <span class="ml-2 text-sm text-slate-300">Deduplicação (Restic)</span></label>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-4 border-t border-slate-700">
+                <button type="button" onclick="document.getElementById('add-schedule-modal').classList.add('hidden')" class="px-4 py-2 text-slate-300 hover:text-white transition-colors">Cancelar</button>
+                <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-bold shadow-lg transition-colors">Criar Agendamento</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const freqSelect = document.getElementById('schedule_frequency');
+        const weeklyOpts = document.getElementById('weekly_options');
+        const monthlyOpts = document.getElementById('monthly_options');
+        const storageLocal = document.getElementById('schedule_storage_local');
+        const storageCloud = document.getElementById('schedule_storage_cloud');
+        const cloudSelect = document.getElementById('add_schedule_cloud_select');
+
+        if (storageLocal && storageCloud && cloudSelect) {
+            function toggleCloud() { cloudSelect.disabled = !storageCloud.checked; }
+            storageLocal.addEventListener('change', toggleCloud);
+            storageCloud.addEventListener('change', toggleCloud);
+            toggleCloud();
+        }
+
+        const intervalOpts = document.getElementById('interval_options');
+        const timeOptionContainer = document.getElementById('time_option_container');
+        const executeTimeInput = document.querySelector('#time_option_container input[name="execute_time"]');
+
+        if (freqSelect) {
+            freqSelect.addEventListener('change', function() {
+                if (this.value === 'weekly') {
+                    weeklyOpts.classList.remove('hidden');
+                    monthlyOpts.classList.add('hidden');
+                    if (intervalOpts) intervalOpts.classList.add('hidden');
+                    if (timeOptionContainer) timeOptionContainer.classList.remove('hidden');
+                    if (executeTimeInput) executeTimeInput.setAttribute('required', '');
+                } else if (this.value === 'monthly') {
+                    weeklyOpts.classList.add('hidden');
+                    monthlyOpts.classList.remove('hidden');
+                    if (intervalOpts) intervalOpts.classList.add('hidden');
+                    if (timeOptionContainer) timeOptionContainer.classList.remove('hidden');
+                    if (executeTimeInput) executeTimeInput.setAttribute('required', '');
+                } else if (this.value === 'interval') {
+                    weeklyOpts.classList.add('hidden');
+                    monthlyOpts.classList.add('hidden');
+                    if (intervalOpts) intervalOpts.classList.remove('hidden');
+                    if (timeOptionContainer) timeOptionContainer.classList.add('hidden');
+                    if (executeTimeInput) executeTimeInput.removeAttribute('required');
+                } else {
+                    weeklyOpts.classList.add('hidden');
+                    monthlyOpts.classList.add('hidden');
+                    if (intervalOpts) intervalOpts.classList.add('hidden');
+                    if (timeOptionContainer) timeOptionContainer.classList.remove('hidden');
+                    if (executeTimeInput) executeTimeInput.setAttribute('required', '');
+                }
+            });
+        }
+    });
+</script>

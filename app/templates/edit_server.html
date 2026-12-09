@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Editar Servidor</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2310B981'%3E%3Cpath d='M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4'/%3E%3C/svg%3E" type="image/svg+xml">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-lg bg-gray-800 p-8 rounded-xl shadow-2xl border border-emerald-600">
+        <div class="flex justify-between items-center mb-6">
+            <h1 class="text-3xl font-bold text-emerald-400">Editar Servidor</h1>
+            <a href="{{ url_for('main.index') }}" class="text-gray-400 hover:text-emerald-400 transition duration-150">
+                &larr; Voltar
+            </a>
+        </div>
+
+        <!-- Container para Mensagens Dinâmicas -->
+        <div id="message-container"></div>
+
+        <!-- Formulário de Edição -->
+        <!-- Adicionado id="edit-form" -->
+        <form method="POST" id="edit-form" action="{{ url_for('main.edit_server', server_id=server.id) }}" class="space-y-6">
+            
+            <div>
+                <label for="name" class="block text-sm font-medium text-gray-300 mb-1">Nome do Servidor (Apelido)</label>
+                <input type="text" name="name" id="name" required 
+                       value="{{ server.name }}"
+                       class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+            </div>
+
+            <div>
+                <label for="environment" class="block text-sm font-medium text-gray-300 mb-1">Ambiente</label>
+                <select name="environment" id="environment" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+                    <option value="PRD" {% if server.environment in ['Production', 'PRD', 'PR'] %}selected{% endif %}>Produção (PRD)</option>
+                    <option value="DEV" {% if server.environment in ['Development', 'DEV'] %}selected{% endif %}>Desenvolvimento (DEV)</option>
+                    <option value="PREPRD" {% if server.environment == 'PREPRD' %}selected{% endif %}>Pré-Produção (PREPRD)</option>
+                </select>
+            </div>
+
+            <div>
+                <label for="db_type" class="block text-sm font-medium text-gray-300 mb-1">Tipo de Banco</label>
+                <select name="db_type" id="db_type" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+                    <option value="postgres" {% if server.db_type == 'postgres' %}selected{% endif %}>PostgreSQL</option>
+                    <option value="sqlserver" {% if server.db_type == 'sqlserver' %}selected{% endif %}>SQL Server</option>
+                    <option value="mysql" {% if server.db_type == 'mysql' or server.db_type == 'mariadb' %}selected{% endif %}>MySQL / MariaDB</option>
+                    <option value="mongodb" {% if server.db_type == 'mongodb' %}selected{% endif %}>MongoDB (NoSQL)</option>
+                </select>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="md:col-span-2">
+                    <label for="host" class="block text-sm font-medium text-gray-300 mb-1">Host/IP</label>
+                    <input type="text" name="host" id="host" required 
+                           value="{{ server.host }}"
+                           class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+                </div>
+                <div>
+                    <label for="port" class="block text-sm font-medium text-gray-300 mb-1">Porta</label>
+                    <input type="number" name="port" id="port" required 
+                           value="{{ server.port }}"
+                           class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+                </div>
+            </div>
+            
+            <div>
+                <label for="user" class="block text-sm font-medium text-gray-300 mb-1">Usuário do Banco</label>
+                <input type="text" name="user" id="user" required 
+                       value="{{ server.username }}"
+                       class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+            </div>
+            
+            <div>
+                <label for="password" class="block text-sm font-medium text-gray-300 mb-1">Nova Senha (deixe em branco para não alterar)</label>
+                <input type="password" name="password" id="password" 
+                       class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+            </div>
+
+            <!-- Configuração SSH -->
+            <div class="pt-4 border-t border-gray-600">
+                <h3 class="text-lg font-medium text-emerald-400 mb-4">Configuração SSH (Opcional)</h3>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                    <div class="md:col-span-2">
+                        <label for="ssh_user" class="block text-sm font-medium text-gray-300 mb-1">Usuário SSH</label>
+                        <input type="text" name="ssh_user" id="ssh_user" value="{{ server.ssh_user or '' }}"
+                               class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+                    </div>
+                    <div>
+                        <label for="ssh_port" class="block text-sm font-medium text-gray-300 mb-1">Porta SSH</label>
+                        <input type="number" name="ssh_port" id="ssh_port" value="{{ server.ssh_port or 22 }}"
+                               class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label for="ssh_password" class="block text-sm font-medium text-gray-300 mb-1">Nova Senha SSH (deixe em branco para manter)</label>
+                    <input type="password" name="ssh_password" id="ssh_password" 
+                           class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+                </div>
+            
+                <div class="mb-4">
+                    <label for="ssh_key" class="block text-sm font-medium text-gray-300 mb-1">Nova Chave SSH (deixe em branco para manter)</label>
+                    <textarea name="ssh_key" id="ssh_key" rows="3" 
+                           class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white font-mono text-xs shadow-inner transition duration-150" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----..."></textarea>
+                </div>
+
+                <div class="mb-4">
+                    <div class="flex justify-between items-end mb-1">
+                        <label for="remote_path" class="block text-sm font-medium text-gray-300">Caminho Remoto (PGDATA)</label>
+                        <button type="button" id="auto-detect-pgdata-btn" class="text-xs text-emerald-400 hover:text-emerald-300 underline">
+                            Auto-Detectar PGDATA
+                        </button>
+                    </div>
+                    <input type="text" name="remote_path" id="remote_path" value="{{ server.remote_path or '' }}"
+                           class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150 font-mono text-sm" placeholder="Ex: /var/lib/pgsql/14/data">
+                    <p class="text-xs text-gray-400 mt-1">Obrigatório para o Stream On-The-Fly de backups físicos.</p>
+                </div>
+
+                <div class="mb-4">
+                    <label for="wal_archive_path" class="block text-sm font-medium text-gray-300 mb-1">Caminho de Arquivamento WAL (No Servidor)</label>
+                    <input type="text" name="wal_archive_path" id="wal_archive_path" value="{{ server.wal_archive_path or '' }}"
+                           class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150 font-mono text-sm" placeholder="Ex: /var/lib/postgresql/wal_archive">
+                </div>
+                
+                <div class="mb-4 pt-4 border-t border-gray-600">
+                    <div class="flex justify-between items-end mb-1">
+                        <label for="wal_restore_command" class="block text-sm font-medium text-gray-300">Comando de Restore de WAL (PITR Avançado)</label>
+                        <button type="button" id="gen-wal-config-btn" class="text-xs text-emerald-400 hover:text-emerald-300 underline">
+                            Gerar Configuração de Origem
+                        </button>
+                        <button type="button" id="edit-pg-conf-btn" class="text-xs text-yellow-400 hover:text-yellow-300 underline ml-4">
+                            Editor Avançado (postgresql.conf)
+                        </button>
+                    </div>
+                    <input type="text" name="wal_restore_command" id="wal_restore_command" value="{{ server.wal_restore_command or '' }}"
+                           class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150 font-mono text-sm" placeholder="Ex: cp /mnt/wal_archive/%f %p">
+                    <p class="text-xs text-gray-400 mt-1">Comando executado pelo PostgreSQL para buscar arquivos WAL arquivados. Use %f para o nome do arquivo e %p para o destino.</p>
+                </div>
+
+                <div class="mb-4">
+                    <label for="masking_policy_id" class="block text-sm font-medium text-gray-300 mb-1">Política de Mascaramento (Auto-Restore)</label>
+                    <select name="masking_policy_id" id="masking_policy_id" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:border-emerald-500 focus:ring-emerald-500 text-white shadow-inner transition duration-150">
+                        <option value="">Nenhuma (Dados Reais)</option>
+                        {% for policy in masking_policies %}
+                            <option value="{{ policy.id }}" {% if server.masking_policy_id == policy.id %}selected{% endif %}>{{ policy.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <p class="text-xs text-yellow-500 mt-1">Atenção: Se selecionado, os dados serão mascarados automaticamente após qualquer Restore ou Migração para este servidor.</p>
+                </div>
+
+                <div class="mb-4 pt-4 border-t border-gray-600">
+                    <h3 class="text-sm font-medium text-emerald-400 mb-2">Configuração do Agente (Opcional)</h3>
+                    <div class="flex items-center mb-2">
+                        <input type="checkbox" name="use_agent" id="use_agent" class="w-4 h-4 text-emerald-600 bg-gray-700 border-gray-600 rounded focus:ring-emerald-500 focus:border-emerald-500" {% if server.use_agent %}checked{% endif %}>
+                        <label for="use_agent" class="ml-2 text-sm font-medium text-gray-300">Utilizar Agente de Backup</label>
+                    </div>
+                    <div id="agent_config_div" class="{% if not server.use_agent %}hidden{% endif %} space-y-2">
+                        <div>
+                            <label for="agent_url" class="block text-sm font-medium text-gray-300 mb-1">URL do Agente</label>
+                            <input type="text" name="agent_url" id="agent_url" value="{{ server.agent_url or '' }}" class="mt-1 block w-full px-4 py-2.5 bg-gray-700 border border-gray-600 rounded-lg text-gray-100" placeholder="http://IP_DO_SERVIDOR:5001">
+                        </div>
+                        <div>
+                            <label for="agent_token" class="block text-sm font-medium text-gray-300 mb-1">Token do Agente</label>
+                            <input type="password" name="agent_token" id="agent_token" value="{{ server.get_agent_token() or '' }}" class="mt-1 block w-full px-4 py-2.5 bg-gray-700 border border-gray-600 rounded-lg text-gray-100">
+                            <div class="flex gap-2">
+                                <input type="text" name="agent_token" id="agent_token" value="{{ server.get_agent_token() or '' }}" class="flex-grow px-4 py-2.5 bg-gray-700 border border-gray-600 rounded-lg text-gray-100 font-mono" placeholder="Defina uma senha segura">
+                                <button type="button" id="generate-token-btn" class="px-3 py-2 bg-gray-600 hover:bg-gray-500 text-white rounded-lg border border-gray-500 transition-colors" title="Gerar Token Aleatório">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                                </button>
+                            </div>
+                            <p class="text-xs text-gray-500 mt-1">Copie este token para o arquivo <b>token.secret</b> na pasta do agente (Windows) ou configure no serviço (Linux).</p>
+                        </div>
+                        <div class="pt-2">
+                             <button type="button" id="test-agent-btn-edit" class="w-full py-2 px-4 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg font-medium transition-colors shadow-lg text-sm">Testar Conexão com Agente</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex justify-end space-x-3">
+                    <button type="button" id="recovery-btn" class="bg-red-700 hover:bg-red-600 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg text-sm border border-red-500">
+                        Recuperação de Emergência
+                    </button>
+                    <button type="button" id="restart-postgres-btn" class="bg-amber-600 hover:bg-amber-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg text-sm">
+                        Reiniciar Serviço
+                    </button>
+                    <button type="button" id="test-ssh-btn" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-4 rounded transition duration-150 shadow-lg text-sm">
+                        Testar Conexão SSH
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex justify-between">
+                <button type="submit" 
+                        class="w-full flex justify-center items-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-lg font-medium text-gray-900 bg-emerald-400 hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition duration-150">
+                    Salvar Alterações
+                </button>
+                <!-- Botão de Excluir abre o modal -->
+                <button type="button" id="delete-button"
+                   class="w-full flex justify-center items-center py-3 px-4 border border-transparent rounded-lg shadow-sm text-lg font-medium text-white bg-red-600 hover:bg-red-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 transition duration-150 ml-4">
+                    Excluir
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Modal de Configuração WAL -->
+    <div id="wal-config-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-50 items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-xl shadow-2xl border border-emerald-600 max-w-2xl w-full p-6">
+            <h2 class="text-xl font-bold text-emerald-400 mb-4">Configuração de Arquivamento (Origem)</h2>
+            <p class="text-gray-300 text-sm mb-4">Copie o conteúdo abaixo para o arquivo <code>postgresql.conf</code> do servidor de origem para habilitar o arquivamento contínuo (necessário para PITR completo).</p>
+            <p class="text-gray-300 text-sm mb-4">Copie o conteúdo abaixo para o arquivo de configuração do seu banco de dados (postgresql.conf ou Script T-SQL) para habilitar o arquivamento contínuo.</p>
+            <textarea id="wal-config-output" rows="10" readonly class="w-full p-3 bg-gray-900 border border-gray-700 rounded-lg text-gray-300 font-mono text-xs mb-4 focus:outline-none"></textarea>
+            <div class="flex justify-end">
+                <button id="close-wal-modal" type="button" class="py-2 px-4 bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition duration-150">
+                    Fechar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Edição postgresql.conf -->
+    <div id="pg-conf-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-50 items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-xl shadow-2xl border border-yellow-600 max-w-3xl w-full p-6 max-h-[90vh] flex flex-col">
+            <h2 class="text-xl font-bold text-yellow-400 mb-2">Editor de postgresql.conf</h2>
+            <p class="text-gray-400 text-xs mb-4">Caminho: <span id="pg-conf-path" class="font-mono text-white">...</span></p>
+            
+            <div id="pg-conf-form-container" class="overflow-y-auto flex-grow mb-4 pr-2 space-y-3">
+                <!-- Campos gerados dinamicamente -->
+                <p class="text-center text-gray-500">Carregando configurações...</p>
+            </div>
+
+            <div class="flex justify-end space-x-3 pt-4 border-t border-gray-700">
+                <button id="close-pg-conf-modal" type="button" class="py-2 px-4 bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition">Cancelar</button>
+                <button id="save-pg-conf-btn" type="button" class="py-2 px-4 bg-yellow-600 hover:bg-yellow-500 text-white font-bold rounded-lg transition shadow-lg">Salvar e Recarregar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Reinício de Serviço -->
+    <div id="restart-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-50 items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-xl shadow-2xl border border-amber-600 max-w-md w-full p-8">
+            <h2 class="text-2xl font-bold text-amber-400 mb-4">Confirmar Reinício</h2>
+            <p class="text-gray-300 mb-6">
+                Esta ação irá reiniciar o serviço PostgreSQL no servidor <strong class="font-semibold text-white">{{ server.name }}</strong>.
+                <br>
+                <span class="text-red-400 text-sm">Atenção: Todas as conexões ativas serão encerradas momentaneamente.</span>
+            </p>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">Sua Senha de Login</label>
+                    <input type="password" id="restart-password" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white focus:border-amber-500 focus:ring-amber-500" placeholder="Confirme sua senha do painel">
+                </div>
+            </div>
+            <div class="flex justify-end space-x-4 mt-6">
+                <button id="cancel-restart-modal" type="button" class="py-2 px-6 border border-gray-600 rounded-lg text-gray-300 hover:bg-gray-700 transition">Cancelar</button>
+                <button id="confirm-restart-modal" type="button" class="py-2 px-6 bg-amber-600 hover:bg-amber-500 text-white rounded-lg font-bold transition shadow-lg">Reiniciar Serviço</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Recuperação de Emergência -->
+    <div id="recovery-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-90 z-50 items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-xl shadow-2xl border border-red-600 max-w-2xl w-full p-6">
+            <h2 class="text-xl font-bold text-red-400 mb-2">Recuperação de Configuração (SSH)</h2>
+            <p class="text-gray-400 text-xs mb-4">Use isto se o serviço não iniciar devido a erro no <code>postgresql.conf</code>. O sistema listará backups (.bak) no diretório remoto.</p>
+            
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-300 mb-1">Caminho do Arquivo de Configuração</label>
+                <div class="flex gap-2">
+                    <input type="text" id="recovery-path" class="flex-1 px-3 py-2 bg-gray-700 border border-gray-600 rounded text-white font-mono text-sm" value="/etc/postgresql/18/main/postgresql.conf" placeholder="/etc/postgresql/14/main/postgresql.conf">
+                    <button type="button" id="list-backups-btn" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded font-medium text-sm">Listar Backups</button>
+                </div>
+            </div>
+
+            <div id="backups-list-container" class="mb-4 max-h-60 overflow-y-auto bg-gray-900 p-2 rounded border border-gray-700 hidden">
+                <p class="text-gray-500 text-center text-sm">Nenhum backup listado.</p>
+            </div>
+
+            <div class="flex justify-end space-x-3 pt-4 border-t border-gray-700">
+                <button id="close-recovery-modal" type="button" class="py-2 px-4 bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition">Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal de Confirmação de Exclusão -->
+    <div id="delete-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-75 z-50 items-center justify-center p-4">
+        <div class="bg-gray-800 rounded-xl shadow-2xl border border-red-600 max-w-md w-full p-8">
+            <h2 class="text-2xl font-bold text-red-400 mb-4">Confirmar Exclusão</h2>
+            <p class="text-gray-300 mb-6">
+                Tem certeza que deseja excluir o servidor <strong class="font-semibold text-white">{{ server.name }}</strong>?
+                <br>
+                Esta ação não pode ser desfeita.
+            </p>
+            <div class="flex justify-end space-x-4">
+                <button id="cancel-delete-button" type="button" 
+                        class="py-2 px-6 border border-gray-600 rounded-lg text-gray-300 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 transition duration-150">
+                    Cancelar
+                </button>
+                <button id="confirm-delete-button" type="button" 
+                        class="py-2 px-6 border border-transparent rounded-lg shadow-sm text-white bg-red-600 hover:bg-red-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 transition duration-150">
+                    Sim, Excluir
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Incluindo o arquivo JavaScript -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const deleteButton = document.getElementById('delete-button');
+            const deleteModal = document.getElementById('delete-modal');
+            const cancelDeleteButton = document.getElementById('cancel-delete-button');
+            const confirmDeleteButton = document.getElementById('confirm-delete-button');
+            const editForm = document.getElementById('edit-form');
+            const restartBtn = document.getElementById('restart-postgres-btn');
+            
+            const restartModal = document.getElementById('restart-modal');
+            const cancelRestartModal = document.getElementById('cancel-restart-modal');
+            const confirmRestartModal = document.getElementById('confirm-restart-modal');
+            const restartPasswordInput = document.getElementById('restart-password');
+            
+            const genWalBtn = document.getElementById('gen-wal-config-btn');
+            const walModal = document.getElementById('wal-config-modal');
+            const closeWalModal = document.getElementById('close-wal-modal');
+            
+            const editPgConfBtn = document.getElementById('edit-pg-conf-btn');
+            const pgConfModal = document.getElementById('pg-conf-modal');
+            const closePgConfModal = document.getElementById('close-pg-conf-modal');
+            const savePgConfBtn = document.getElementById('save-pg-conf-btn');
+            const pgConfContainer = document.getElementById('pg-conf-form-container');
+
+            const recoveryBtn = document.getElementById('recovery-btn');
+            const recoveryModal = document.getElementById('recovery-modal');
+            const closeRecoveryModal = document.getElementById('close-recovery-modal');
+            const listBackupsBtn = document.getElementById('list-backups-btn');
+            const backupsListContainer = document.getElementById('backups-list-container');
+
+            // Show delete modal
+            deleteButton.addEventListener('click', function() {
+                deleteModal.classList.remove('hidden');
+                deleteModal.classList.add('flex'); // Use flex to center the modal
+            });
+
+            // Hide delete modal
+            cancelDeleteButton.addEventListener('click', function() {
+                deleteModal.classList.add('hidden');
+                deleteModal.classList.remove('flex');
+            });
+
+            // Confirm delete action
+            confirmDeleteButton.addEventListener('click', async function() {
+                // Create a form dynamically to send a POST request
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = "{{ url_for('main.delete_server', server_id=server.id) }}";
+                document.body.appendChild(form);
+                form.submit();
+            });
+
+            // Test SSH Connection
+            const testSshBtn = document.getElementById('test-ssh-btn');
+            testSshBtn.addEventListener('click', async function() {
+                const originalText = testSshBtn.textContent;
+                testSshBtn.disabled = true;
+                testSshBtn.textContent = 'Testando...';
+                testSshBtn.classList.add('opacity-50', 'cursor-not-allowed');
+
+                const formData = new FormData(editForm);
+                const messageContainer = document.getElementById('message-container');
+
+                try {
+                    const response = await fetch("{{ url_for('main.test_ssh_connection', server_id=server.id) }}", {
+                        method: 'POST',
+                        body: formData
+                    });
+                    const data = await response.json();
+                    
+                    const bgColor = data.status === 'success' ? 'bg-green-900 text-green-300 border-green-700' : 'bg-red-900 text-red-300 border-red-700';
+                    messageContainer.innerHTML = `<div class="p-4 mb-6 rounded-lg border ${bgColor} shadow-md">${data.message}</div>`;
+                } catch (error) {
+                    messageContainer.innerHTML = `<div class="p-4 mb-6 rounded-lg border bg-red-900 text-red-300 border-red-700 shadow-md">Erro de comunicação com o servidor.</div>`;
+                } finally {
+                    testSshBtn.disabled = false;
+                    testSshBtn.textContent = originalText;
+                    testSshBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                }
+            });
+
+            // Auto-Detect PGDATA
+            const autoDetectBtn = document.getElementById('auto-detect-pgdata-btn');
+            if (autoDetectBtn) {
+                autoDetectBtn.addEventListener('click', async function() {
+                    const originalText = autoDetectBtn.textContent;
+                    autoDetectBtn.disabled = true;
+                    autoDetectBtn.textContent = 'Detectando...';
+                    
+                    const formData = new FormData(editForm);
+                    formData.append('server_id', '{{ server.id }}');
+                    
+                    try {
+                        const response = await fetch("{{ url_for('main.auto_detect_pgdata') }}", {
+                            method: 'POST',
+                            body: formData
+                        });
+                        const result = await response.json();
+                        
+                        if (result.status === 'success') {
+                            document.getElementById('remote_path').value = result.pgdata;
+                            alert(result.message);
+                        } else {
+                            alert('Falha: ' + result.message);
+                        }
+                    } catch (e) {
+                        alert('Erro ao tentar conectar no banco.');
+                    } finally {
+                        autoDetectBtn.disabled = false;
+                        autoDetectBtn.textContent = originalText;
+                    }
+                });
+            }
+
+            // Restart Postgres Logic
+            if (restartBtn) {
+                restartBtn.addEventListener('click', async function() {
+                    restartModal.classList.remove('hidden');
+                    restartModal.classList.add('flex');
+                    restartPasswordInput.value = '';
+                    restartPasswordInput.focus();
+                });
+
+                cancelRestartModal.addEventListener('click', function() {
+                    restartModal.classList.add('hidden');
+                    restartModal.classList.remove('flex');
+                });
+
+                confirmRestartModal.addEventListener('click', async function() {
+                    const password = restartPasswordInput.value;
+                    if (!password) { alert("A senha é obrigatória."); return; }
+
+                    try {
+                        const response = await fetch("{{ url_for('main.restart_postgres_service', server_id=server.id) }}", {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ password: password })
+                        });
+                        
+                        const result = await response.json();
+                        
+                        if (result.status === 'success') {
+                            alert(result.message);
+                        } else {
+                            alert("Erro: " + result.message);
+                        }
+                    } catch (error) {
+                        alert("Erro de comunicação com o servidor.");
+                    } finally {
+                        restartModal.classList.add('hidden');
+                        restartModal.classList.remove('flex');
+                    }
+                });
+            }
+
+            // Generate WAL Config
+            if (genWalBtn) {
+                genWalBtn.addEventListener('click', async function() {
+                    try {
+                        const response = await fetch("{{ url_for('main.get_wal_config', server_id=server.id) }}");
+                        const data = await response.json();
+                        document.getElementById('wal-config-output').value = data.config;
+                        walModal.classList.remove('hidden');
+                        walModal.classList.add('flex');
+                    } catch (e) {
+                        alert("Erro ao gerar configuração.");
+                    }
+                });
+                closeWalModal.addEventListener('click', function() {
+                    walModal.classList.add('hidden');
+                    walModal.classList.remove('flex');
+                });
+            }
+
+            // Toggle Agent Config
+            const useAgentCheckbox = document.getElementById('use_agent');
+            const agentConfigDiv = document.getElementById('agent_config_div');
+            if (useAgentCheckbox && agentConfigDiv) {
+                useAgentCheckbox.addEventListener('change', function() {
+                    if (this.checked) {
+                        agentConfigDiv.classList.remove('hidden');
+                    } else {
+                        agentConfigDiv.classList.add('hidden');
+                    }
+                });
+            }
+
+            // Edit postgresql.conf Logic
+            let currentConfigPath = '';
+            
+            if (editPgConfBtn) {
+                editPgConfBtn.addEventListener('click', async function() {
+                    pgConfModal.classList.remove('hidden');
+                    pgConfModal.classList.add('flex');
+                    pgConfContainer.innerHTML = '<p class="text-center text-gray-400 animate-pulse">Conectando ao servidor e lendo arquivo...</p>';
+
+                    try {
+                        const response = await fetch("{{ url_for('main.get_postgres_conf', server_id=server.id) }}");
+                        const data = await response.json();
+
+                        if (data.status === 'error') throw new Error(data.message);
+
+                        currentConfigPath = data.path;
+                        document.getElementById('pg-conf-path').textContent = data.path;
+                        pgConfContainer.innerHTML = '';
+
+                        // Gera campos para cada parâmetro permitido
+                        data.allowed.forEach(key => {
+                            const value = data.config[key] || ''; // Valor atual ou vazio
+                            const div = document.createElement('div');
+                            div.innerHTML = `
+                                <label class="block text-xs font-medium text-gray-400 mb-1">${key}</label>
+                                <input type="text" data-key="${key}" value="${value}" class="pg-conf-input w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-white text-sm font-mono focus:border-yellow-500 focus:ring-1 focus:ring-yellow-500">
+                            `;
+                            pgConfContainer.appendChild(div);
+                        });
+
+                    } catch (e) {
+                        pgConfContainer.innerHTML = `<div class="p-4 bg-red-900/50 border border-red-700 rounded text-red-200 text-sm">Erro: ${e.message}</div>`;
+                    }
+                });
+
+                closePgConfModal.addEventListener('click', () => {
+                    pgConfModal.classList.add('hidden');
+                    pgConfModal.classList.remove('flex');
+                });
+
+                savePgConfBtn.addEventListener('click', async function() {
+                    if (!confirm('Isso irá sobrescrever o arquivo postgresql.conf no servidor e recarregar o serviço. Um backup do arquivo original será criado. Continuar?')) return;
+
+                    const inputs = document.querySelectorAll('.pg-conf-input');
+                    const newConfig = {};
+                    inputs.forEach(input => {
+                        // Envia o valor mesmo se vazio, para permitir que o backend resete a configuração (ALTER SYSTEM RESET)
+                        newConfig[input.dataset.key] = input.value.trim();
+                    });
+
+                    savePgConfBtn.disabled = true;
+                    savePgConfBtn.textContent = 'Salvando...';
+
+                    try {
+                        const response = await fetch("{{ url_for('main.save_postgres_conf', server_id=server.id) }}", {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ path: currentConfigPath, config: newConfig })
+                        });
+                        const result = await response.json();
+                        if (result.status === 'error') throw new Error(result.message);
+                        
+                        let finalMessage = result.message;
+                        if (result.warnings && result.warnings.length > 0) {
+                            finalMessage += "\n\nAvisos:\n- " + result.warnings.join("\n- ");
+                        }
+                        alert(finalMessage);
+
+                        pgConfModal.classList.add('hidden');
+                        pgConfModal.classList.remove('flex');
+                    } catch (e) {
+                        alert(`Erro ao salvar: ${e.message}`);
+                    } finally {
+                        savePgConfBtn.disabled = false;
+                        savePgConfBtn.textContent = 'Salvar e Recarregar';
+                    }
+                });
+            }
+
+            // Recovery Logic
+            if (recoveryBtn) {
+                recoveryBtn.addEventListener('click', () => {
+                    recoveryModal.classList.remove('hidden');
+                    recoveryModal.classList.add('flex');
+                });
+                closeRecoveryModal.addEventListener('click', () => {
+                    recoveryModal.classList.add('hidden');
+                    recoveryModal.classList.remove('flex');
+                });
+
+                listBackupsBtn.addEventListener('click', async () => {
+                    const path = document.getElementById('recovery-path').value;
+                    if (!path) return alert("Informe o caminho.");
+                    
+                    listBackupsBtn.disabled = true;
+                    listBackupsBtn.textContent = "...";
+                    backupsListContainer.classList.remove('hidden');
+                    backupsListContainer.innerHTML = '<p class="text-gray-400 text-center">Buscando...</p>';
+
+                    try {
+                        const response = await fetch("{{ url_for('main.list_conf_backups', server_id=server.id) }}", {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ path: path })
+                        });
+                        const data = await response.json();
+                        
+                        if (data.status === 'success' && data.backups.length > 0) {
+                            backupsListContainer.innerHTML = '';
+                            data.backups.forEach(backup => {
+                                const div = document.createElement('div');
+                                div.className = "flex justify-between items-center p-2 hover:bg-gray-800 border-b border-gray-700 last:border-0";
+                                div.innerHTML = `
+                                    <span class="text-xs font-mono text-gray-300 truncate mr-2">${backup.split('/').pop()}</span>
+                                    <button class="restore-backup-btn text-xs bg-green-700 hover:bg-green-600 text-white px-2 py-1 rounded" data-path="${backup}">Restaurar</button>
+                                `;
+                                backupsListContainer.appendChild(div);
+                            });
+
+                            // Add listeners to new buttons
+                            document.querySelectorAll('.restore-backup-btn').forEach(btn => {
+                                btn.addEventListener('click', async function() {
+                                    if(!confirm(`Restaurar ${this.dataset.path} e reiniciar o serviço?`)) return;
+                                    // Call restore endpoint (similar logic to list)
+                                    try {
+                                        const res = await fetch("{{ url_for('main.restore_conf_backup', server_id=server.id) }}", {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ backup_path: this.dataset.path, target_path: path })
+                                        });
+                                        const resData = await res.json();
+                                        alert(resData.message);
+                                        if(resData.status === 'success') recoveryModal.classList.add('hidden');
+                                    } catch(e) { alert("Erro ao restaurar: " + e); }
+                                });
+                            });
+                        } else {
+                            backupsListContainer.innerHTML = '<p class="text-yellow-500 text-center text-sm">Nenhum backup encontrado neste local.</p>';
+                        }
+                    } catch (e) {
+                        backupsListContainer.innerHTML = `<p class="text-red-500 text-center text-sm">Erro: ${e}</p>`;
+                    } finally {
+                        listBackupsBtn.disabled = false;
+                        listBackupsBtn.textContent = "Listar Backups";
+                    }
+                });
+            }
+
+            // Test Agent Connection Logic (Edit Screen)
+            const testAgentBtnEdit = document.getElementById('test-agent-btn-edit');
+            if (testAgentBtnEdit) {
+                testAgentBtnEdit.addEventListener('click', async function() {
+                    const url = document.getElementById('agent_url').value;
+                    const token = document.getElementById('agent_token').value;
+                    const btn = this;
+                    const originalText = btn.textContent;
+                    
+                    if (!url) { alert('Preencha a URL do Agente.'); return; }
+                    
+                    btn.disabled = true;
+                    btn.textContent = 'Testando...';
+                    
+                    try {
+                        const formData = new FormData();
+                        formData.append('agent_url', url);
+                        formData.append('agent_token', token);
+                        
+                        const response = await fetch("{{ url_for('main.test_agent_connection', server_id=server.id) }}", {
+                            method: 'POST',
+                            body: formData
+                        });
+                        const result = await response.json();
+                        
+                        const msgContainer = document.getElementById('message-container');
+                        const bgColor = result.status === 'success' ? 'bg-green-900 text-green-300 border-green-700' : 'bg-red-900 text-red-300 border-red-700';
+                        msgContainer.innerHTML = `<div class="p-4 mb-6 rounded-lg border ${bgColor} shadow-md">${result.message}</div>`;
+                        
+                        // Atualiza o campo de token se o backend retornou um novo (sincronização)
+                        if (result.new_token) {
+                            document.getElementById('agent_token').value = result.new_token;
+                        }
+                    } catch (e) {
+                        alert('Erro de conexão: ' + e.message);
+                    } finally {
+                        btn.disabled = false;
+                        btn.textContent = originalText;
+                    }
+                });
+            }
+
+            // Generate Token Logic
+            const genTokenBtn = document.getElementById('generate-token-btn');
+            if (genTokenBtn) {
+                genTokenBtn.addEventListener('click', function() {
+                    const randomToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => ('0' + byte.toString(16)).slice(-2)).join('');
+                    document.getElementById('agent_token').value = randomToken;
+                });
+            }
+        });
+    </script>
+</body>
+</html>

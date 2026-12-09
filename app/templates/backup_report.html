@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="pt-br" class="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SysBkpManager — Relatório Diário de Backups (D-1)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Plus Jakarta Sans', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            900: '#0f172a',
+                            950: '#090d16',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --font-mono: 'JetBrains Mono', monospace;
+        }
+
+        body {
+            background-color: #0b0f19;
+            color: #cbd5e1;
+        }
+
+        .enterprise-card {
+            background-color: #111827;
+            border: 1px solid #1f293d;
+        }
+
+        .kpi-card {
+            background: #111827;
+            border: 1px solid #1f293d;
+            border-radius: 0.75rem;
+            padding: 1rem;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .kpi-card::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            background: #3b82f6;
+        }
+
+        .kpi-card--success::before {
+            background: #10b981;
+        }
+
+        .kpi-card--danger::before {
+            background: #ef4444;
+        }
+
+        .kpi-card--purple::before {
+            background: #a855f7;
+        }
+
+        .kpi-card--cyan::before {
+            background: #06b6d4;
+        }
+
+        .kpi-card--amber::before {
+            background: #f59e0b;
+        }
+
+        .kpi-label {
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #7d8590;
+            margin-bottom: 0.25rem;
+        }
+
+        .kpi-card .kpi-value {
+            font-family: var(--font-mono);
+            font-size: 1.6rem;
+            font-weight: 700;
+            line-height: 1.1;
+        }
+
+        @media print {
+
+            .no-print,
+            header,
+            nav,
+            button,
+            form {
+                display: none !important;
+            }
+
+            body {
+                background: #ffffff !important;
+                color: #000000 !important;
+                padding: 0 !important;
+            }
+
+            .max-w-7xl {
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+
+            .enterprise-card,
+            .print-card {
+                background: #ffffff !important;
+                color: #000000 !important;
+                border: 1px solid #cbd5e1 !important;
+                box-shadow: none !important;
+                margin-bottom: 15px !important;
+                page-break-inside: avoid;
+            }
+
+            .kpi-card {
+                background: #f8fafc !important;
+                border: 1px solid #cbd5e1 !important;
+            }
+
+            .kpi-label {
+                color: #475569 !important;
+            }
+
+            .kpi-value {
+                color: #0f172a !important;
+            }
+
+            table {
+                color: #000000 !important;
+            }
+
+            th {
+                background: #f1f5f9 !important;
+                color: #0f172a !important;
+                border: 1px solid #cbd5e1 !important;
+            }
+
+            td {
+                border: 1px solid #e2e8f0 !important;
+                color: #0f172a !important;
+            }
+
+            .text-white {
+                color: #0f172a !important;
+            }
+
+            .text-slate-300,
+            .text-slate-400 {
+                color: #334155 !important;
+            }
+
+            .text-emerald-400 {
+                color: #15803d !important;
+            }
+
+            .text-red-400 {
+                color: #b91c1c !important;
+            }
+
+            .bg-slate-800,
+            .bg-slate-900 {
+                background: #f8fafc !important;
+            }
+        }
+    </style>
+</head>
+
+<body class="p-4 md:p-8 min-h-screen">
+    <div class="max-w-7xl mx-auto space-y-6">
+
+        <!-- Top Bar Navigation (no-print) -->
+        <div class="enterprise-card p-5 border border-slate-700/80 bg-slate-900/90 rounded-xl shadow-xl no-print">
+            <div
+                class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-800">
+                <div class="flex items-center gap-3">
+                    <span
+                        class="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-emerald-400 shadow-inner">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                    </span>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-xl font-bold text-white tracking-wide">Relatório Diário de Backups por
+                                Processo</h1>
+                            {% if report.period.is_d1 %}
+                            <span
+                                class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800">D-1
+                                ATIVO</span>
+                            {% endif %}
+                        </div>
+                        <p class="text-xs text-slate-400 mt-0.5">Visão executiva com discriminação estrita de processos:
+                            Físico (Cluster), Lógico (Dump) e WAL (Arquivamento contínuo)</p>
+                    </div>
+                </div>
+
+                <!-- Botões de Ação -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <a href="{{ url_for('main.index') }}"
+                        class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                        </svg>
+                        Dashboard
+                    </a>
+                    <button type="button" onclick="exportReportPDF()"
+                        class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-lg transition-all transform hover:-translate-y-0.5">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        Exportar em PDF
+                    </button>
+                    <button type="button" onclick="window.print()"
+                        class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                        </svg>
+                        Imprimir / Salvar PDF
+                    </button>
+                </div>
+            </div>
+
+            <!-- Filtros de Consulta -->
+            <form id="backupReportFilterForm" method="GET" action="{{ url_for('main.backup_report_view') }}"
+                class="pt-4 flex flex-wrap items-end gap-3 text-xs">
+                <div>
+                    <label class="block font-bold text-slate-400 uppercase mb-1">Data de Referência</label>
+                    <input type="date" id="rep_date" name="date" value="{{ report.period.target_date }}"
+                        class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-slate-200 focus:ring-emerald-500 focus:border-emerald-500 font-mono">
+                </div>
+
+                <!-- Atalhos Rápidos de Data -->
+                <div class="flex items-center gap-1 pb-0.5">
+                    <button type="button" onclick="setReportDateOffset(1)"
+                        class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 font-semibold border border-slate-700 rounded transition-colors"
+                        title="Filtrar Ontem (D-1)">
+                        Ontem (D-1)
+                    </button>
+                    <button type="button" onclick="setReportDateOffset(0)"
+                        class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded transition-colors"
+                        title="Filtrar Hoje (D-0)">
+                        Hoje (D-0)
+                    </button>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-400 uppercase mb-1">Instância / Servidor</label>
+                    <select id="rep_server_id" name="server_id"
+                        class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-slate-200 focus:ring-emerald-500 focus:border-emerald-500 min-w-[220px]">
+                        <option value="all">Todas as Instâncias</option>
+                        {% for sid, srv in servers.items() %}
+                        <option value="{{ sid }}" {% if selected_server_id==sid %}selected{% endif %}>{{ srv.name }} ({{
+                            srv.host }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-slate-400 uppercase mb-1">Status</label>
+                    <select id="rep_status" name="status"
+                        class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="all" {% if selected_status=='all' %}selected{% endif %}>Todos os Status</option>
+                        <option value="ok" {% if selected_status=='ok' %}selected{% endif %}>Apenas Sucesso (OK)
+                        </option>
+                        <option value="falha" {% if selected_status=='falha' %}selected{% endif %}>Apenas Falhas
+                        </option>
+                    </select>
+                </div>
+
+                <div>
+                    <button type="submit"
+                        class="px-4 py-1.5 bg-slate-700 hover:bg-emerald-600 hover:text-white text-slate-200 font-bold rounded border border-slate-600 transition-colors flex items-center gap-1.5 shadow">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                        Filtrar Relatório
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Banner de Período para Impressão -->
+        <div class="hidden print:block mb-4 pb-2 border-b border-slate-300">
+            <h1 class="text-2xl font-bold text-slate-900">SysBkpManager Enterprise — Relatório Diário de Backups por
+                Processo</h1>
+            <p class="text-xs text-slate-600 mt-1">Período de Referência: <strong>{{ report.period.display_period
+                    }}</strong> | Emissão: {{ report.generated_at }}</p>
+        </div>
+
+        <!-- KPIs Resumo Executivo Geral (Linha 1: Visão Geral) -->
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div class="kpi-card kpi-card--blue">
+                <div class="kpi-label">Total Geral de Backups</div>
+                <div class="kpi-value text-white">{{ report.metrics.total_backups }}</div>
+            </div>
+            <div class="kpi-card kpi-card--success">
+                <div class="kpi-label">Sucesso (OK)</div>
+                <div class="kpi-value text-emerald-400">{{ report.metrics.total_ok }}</div>
+            </div>
+            <div class="kpi-card {% if report.metrics.total_failed > 0 %}kpi-card--danger{% endif %}">
+                <div class="kpi-label">Falhas / Erros</div>
+                <div
+                    class="kpi-value {% if report.metrics.total_failed > 0 %}text-red-400 font-extrabold animate-pulse{% else %}text-slate-400{% endif %}">
+                    {{ report.metrics.total_failed }}</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Taxa de Conformidade</div>
+                <div
+                    class="kpi-value {% if report.metrics.success_rate >= 99 %}text-emerald-400{% elif report.metrics.success_rate >= 90 %}text-amber-400{% else %}text-red-400{% endif %}">
+                    {{ report.metrics.success_rate }}%</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Volume Total</div>
+                <div class="kpi-value text-blue-400 text-lg md:text-xl">{{ report.metrics.total_size_formatted }}</div>
+            </div>
+            <div class="kpi-card kpi-card--purple">
+                <div class="kpi-label">Instâncias Ativas</div>
+                <div class="kpi-value text-purple-400">{{ report.metrics.total_servers }}</div>
+            </div>
+        </div>
+
+        <!-- KPIs Discriminados por Processo / Método (Linha 2: Físico, Lógico, WAL) -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <!-- Card Físico -->
+            <div class="kpi-card kpi-card--purple bg-slate-900/80">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="kpi-label text-purple-400 font-bold">1. Backups Físicos (Cluster)</div>
+                        <div class="kpi-value text-purple-300 mt-1">{{ report.metrics.physical.total }}</div>
+                    </div>
+                    <div class="text-right text-xs font-mono space-y-1">
+                        <span
+                            class="inline-block px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">
+                            {{ report.metrics.physical.ok }} OK
+                        </span>
+                        {% if report.metrics.physical.failed > 0 %}
+                        <br>
+                        <span class="inline-block px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-800">
+                            {{ report.metrics.physical.failed }} FALHAS
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-2">Backups físicos de cluster completo (pg_basebackup FULL e
+                    DIFF)</p>
+            </div>
+
+            <!-- Card Lógico -->
+            <div class="kpi-card kpi-card--cyan bg-slate-900/80">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="kpi-label text-cyan-400 font-bold">2. Backups Lógicos (Bancos)</div>
+                        <div class="kpi-value text-cyan-300 mt-1">{{ report.metrics.logical.total }}</div>
+                    </div>
+                    <div class="text-right text-xs font-mono space-y-1">
+                        <span
+                            class="inline-block px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">
+                            {{ report.metrics.logical.ok }} OK
+                        </span>
+                        {% if report.metrics.logical.failed > 0 %}
+                        <br>
+                        <span class="inline-block px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-800">
+                            {{ report.metrics.logical.failed }} FALHAS
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-2">Dumps individuais por base de dados (pg_dump, mysqldump,
+                    etc.)</p>
+            </div>
+
+            <!-- Card WAL / Logs -->
+            <div class="kpi-card kpi-card--success bg-slate-900/80">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <div class="kpi-label text-emerald-400 font-bold">3. Backups de WAL / Logs</div>
+                        <div class="kpi-value text-emerald-300 mt-1">{{ report.metrics.wal.total }}</div>
+                    </div>
+                    <div class="text-right text-xs font-mono space-y-1">
+                        <span
+                            class="inline-block px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">
+                            {{ report.metrics.wal.ok }} OK
+                        </span>
+                        {% if report.metrics.wal.failed > 0 %}
+                        <br>
+                        <span class="inline-block px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-800">
+                            {{ report.metrics.wal.failed }} FALHAS
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-2">Segmentos de transação arquivados continuamente (WAL /
+                    Transaction Log)</p>
+            </div>
+        </div>
+
+        <!-- Lista de Relatórios por Instância -->
+        <div class="space-y-6">
+            {% if not report.servers %}
+            <div class="enterprise-card p-12 text-center text-slate-400">
+                <svg class="w-12 h-12 mx-auto text-slate-600 mb-3" fill="none" stroke="currentColor"
+                    viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                <p class="text-base font-semibold text-slate-300">Nenhum backup registrado para {{
+                    report.period.display_period }}.</p>
+                <p class="text-xs text-slate-500 mt-1">Selecione outra data nos filtros acima ou verifique os
+                    agendamentos das instâncias.</p>
+            </div>
+            {% endif %}
+
+            {% for srv in report.servers %}
+            <div
+                class="enterprise-card border border-slate-700/80 rounded-xl overflow-hidden shadow-xl bg-slate-900/60 print-card">
+
+                <!-- Cabeçalho da Instância: [*] [INSTANCIA] Nome -->
+                <div
+                    class="px-5 py-3.5 bg-slate-800/90 border-b border-slate-700 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-emerald-400 font-mono font-bold text-sm">[*] [INSTANCIA]</span>
+                        <span class="text-white font-mono font-bold text-base tracking-wide">{{ srv.server_name
+                            }}</span>
+                        <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-700 text-slate-300">{{
+                            srv.db_type | upper }}</span>
+                        <span
+                            class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-950 text-emerald-300 border border-emerald-800">{{
+                            srv.environment }}</span>
+                    </div>
+                    <div class="text-xs text-slate-400 font-mono">
+                        Host: <span class="text-slate-200">{{ srv.host }}</span> | Volume: <span
+                            class="text-slate-200 font-semibold">{{ srv.total_size_formatted }}</span> | Taxa: <span
+                            class="{% if srv.success_rate >= 99 %}text-emerald-400{% else %}text-amber-400{% endif %} font-bold">{{
+                            srv.success_rate }}%</span>
+                    </div>
+                </div>
+
+                <div class="p-5 space-y-6">
+
+                    <!-- [+] 1. Resumo de backup (com discriminação de processo) -->
+                    <div>
+                        <h4 class="text-emerald-400 font-mono font-bold text-sm mb-2.5 flex items-center gap-1.5">
+                            <span>[+] 1. Resumo de backup:</span>
+                        </h4>
+                        <div
+                            class="w-full md:w-auto overflow-x-auto inline-block border border-slate-700/60 rounded-lg shadow-sm">
+                            <table class="text-left text-xs text-slate-300 min-w-[420px]">
+                                <thead
+                                    class="bg-slate-800 text-slate-400 font-mono uppercase text-[11px] border-b border-slate-700">
+                                    <tr>
+                                        <th class="px-4 py-2 font-bold">Processo / Método</th>
+                                        <th class="px-4 py-2 font-bold">Tipo Base</th>
+                                        <th class="px-4 py-2 font-bold">BackupStatus</th>
+                                        <th class="px-4 py-2 font-bold text-right">Quantidade</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-800 font-mono bg-slate-900/40">
+                                    {% for s_row in srv.summary_list %}
+                                    <tr class="hover:bg-slate-800/40">
+                                        <td class="px-4 py-2 font-bold">
+                                            {% if s_row.metodo == 'FISICO' %}
+                                            <span
+                                                class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-purple-950 text-purple-300 border border-purple-800/60">
+                                                {{ s_row.processo }}
+                                            </span>
+                                            {% elif s_row.metodo == 'LOGICO' %}
+                                            <span
+                                                class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-cyan-950 text-cyan-300 border border-cyan-800/60">
+                                                {{ s_row.processo }}
+                                            </span>
+                                            {% else %}
+                                            <span
+                                                class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-800/60">
+                                                {{ s_row.processo }}
+                                            </span>
+                                            {% endif %}
+                                        </td>
+                                        <td class="px-4 py-2 text-slate-400">{{ s_row.tipo }}</td>
+                                        <td class="px-4 py-2">
+                                            {% if s_row.status == 'OK' %}
+                                            <span class="text-emerald-400 font-bold">OK</span>
+                                            {% elif s_row.status == 'FALHA' %}
+                                            <span class="text-red-400 font-bold">FALHA</span>
+                                            {% else %}
+                                            <span class="text-amber-400 font-bold">{{ s_row.status }}</span>
+                                            {% endif %}
+                                        </td>
+                                        <td class="px-4 py-2 text-right font-bold text-slate-200">{{ s_row.quantidade }}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- [+] 2. Detalhamento por Tipo e Resultado -->
+                    <div>
+                        <h4 class="text-emerald-400 font-mono font-bold text-sm mb-2.5 flex items-center gap-1.5">
+                            <span>[+] 2. Detalhamento por Tipo e Resultado:</span>
+                        </h4>
+                        <div class="overflow-x-auto border border-slate-700/60 rounded-lg shadow-sm">
+                            <table class="w-full text-left text-xs text-slate-300">
+                                <thead
+                                    class="bg-slate-800 text-slate-400 font-mono uppercase text-[11px] border-b border-slate-700">
+                                    <tr>
+                                        <th class="px-4 py-2.5 font-bold">DatabaseName</th>
+                                        <th class="px-4 py-2.5 font-bold">state_desc</th>
+                                        <th class="px-4 py-2.5 font-bold">recovery_model_desc</th>
+                                        <th class="px-4 py-2.5 font-bold text-center">Lógico (Full)</th>
+                                        <th class="px-4 py-2.5 font-bold text-center">Físico (Full)</th>
+                                        <th class="px-4 py-2.5 font-bold text-center">Físico (Diff)</th>
+                                        <th class="px-4 py-2.5 font-bold text-center">
+                                            {% if srv.db_type == 'sqlserver' %}Log Transacional{% else %}Log / WAL{%
+                                            endif %}
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-800 font-mono bg-slate-900/40">
+                                    {% for db_row in srv.db_matrix %}
+                                    <tr class="hover:bg-slate-800/40">
+                                        <td class="px-4 py-2 font-bold text-white">
+                                            {{ db_row.database_name }}
+                                        </td>
+                                        <td class="px-4 py-2 text-slate-300">{{ db_row.state_desc }}</td>
+                                        <td class="px-4 py-2 text-slate-400">{{ db_row.recovery_model_desc }}</td>
+
+                                        <!-- Lógico (Full) -->
+                                        <td class="px-4 py-2 text-center">
+                                            {% if db_row.backup_logical_status == 'OK' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800/60">OK</span>
+                                            {% elif db_row.backup_logical_status == 'FALHA' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-red-950 text-red-400 border border-red-800/60">FALHA</span>
+                                            {% elif db_row.backup_logical_status == 'PARCIAL' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-950 text-amber-400 border border-amber-800/60">PARCIAL</span>
+                                            {% else %}
+                                            <span class="text-slate-600 font-bold">-</span>
+                                            {% endif %}
+                                        </td>
+
+                                        <!-- Físico (Full) -->
+                                        <td class="px-4 py-2 text-center">
+                                            {% if db_row.backup_physical_full_status == 'OK' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800/60">OK</span>
+                                            {% elif db_row.backup_physical_full_status == 'FALHA' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-red-950 text-red-400 border border-red-800/60">FALHA</span>
+                                            {% elif db_row.backup_physical_full_status == 'PARCIAL' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-950 text-amber-400 border border-amber-800/60">PARCIAL</span>
+                                            {% else %}
+                                            <span class="text-slate-600 font-bold">-</span>
+                                            {% endif %}
+                                        </td>
+
+                                        <!-- Físico (Diff) -->
+                                        <td class="px-4 py-2 text-center">
+                                            {% if db_row.backup_physical_diff_status == 'OK' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800/60">OK</span>
+                                            {% elif db_row.backup_physical_diff_status == 'FALHA' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-red-950 text-red-400 border border-red-800/60">FALHA</span>
+                                            {% elif db_row.backup_physical_diff_status == 'PARCIAL' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-950 text-amber-400 border border-amber-800/60">PARCIAL</span>
+                                            {% else %}
+                                            <span class="text-slate-600 font-bold">-</span>
+                                            {% endif %}
+                                        </td>
+
+                                        <!-- WAL / Log -->
+                                        <td class="px-4 py-2 text-center">
+                                            {% if db_row.backup_wal_status == 'OK' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-800/60">OK</span>
+                                            {% elif db_row.backup_wal_status == 'FALHA' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-red-950 text-red-400 border border-red-800/60">FALHA</span>
+                                            {% elif db_row.backup_wal_status == 'PARCIAL' %}
+                                            <span
+                                                class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-950 text-amber-400 border border-amber-800/60">PARCIAL</span>
+                                            {% else %}
+                                            <span class="text-slate-600 font-bold">-</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- [+] 3. Detalhamento Analítico de Execuções (no-print) -->
+                    <div class="no-print">
+                        <details class="group bg-slate-800/30 border border-slate-700/50 rounded-lg">
+                            <summary
+                                class="px-4 py-2.5 cursor-pointer font-semibold text-xs text-slate-300 hover:text-white flex items-center justify-between select-none">
+                                <span class="flex items-center gap-2">
+                                    <svg class="w-4 h-4 text-emerald-400 group-open:rotate-90 transition-transform"
+                                        fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M9 5l7 7-7 7" />
+                                    </svg>
+                                    <span>Ver Histórico Analítico de Execuções ({{ srv.executions | length }}
+                                        registros)</span>
+                                </span>
+                                <span class="text-[11px] text-slate-500">Clique para expandir</span>
+                            </summary>
+                            <div class="p-4 border-t border-slate-700/50 overflow-x-auto">
+                                <table class="w-full text-left text-xs text-slate-300 font-mono">
+                                    <thead class="bg-slate-800 text-slate-400 text-[10px] uppercase">
+                                        <tr>
+                                            <th class="px-3 py-1.5">Hora</th>
+                                            <th class="px-3 py-1.5">Banco</th>
+                                            <th class="px-3 py-1.5">Processo / Método</th>
+                                            <th class="px-3 py-1.5">Arquivo</th>
+                                            <th class="px-3 py-1.5 text-right">Tamanho</th>
+                                            <th class="px-3 py-1.5 text-center">Duração</th>
+                                            <th class="px-3 py-1.5 text-center">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-800 text-[11px]">
+                                        {% for ex in srv.executions %}
+                                        <tr class="hover:bg-slate-800/50">
+                                            <td class="px-3 py-1.5 text-slate-400">{{ ex.time }}</td>
+                                            <td class="px-3 py-1.5 font-bold text-white">{{ ex.database_name }}</td>
+                                            <td class="px-3 py-1.5">
+                                                {% if ex.method == 'FISICO' %}
+                                                <span
+                                                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-950 text-purple-300 border border-purple-800">
+                                                    {{ ex.process_name }}
+                                                </span>
+                                                {% elif ex.method == 'LOGICO' %}
+                                                <span
+                                                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-950 text-cyan-300 border border-cyan-800">
+                                                    {{ ex.process_name }}
+                                                </span>
+                                                {% else %}
+                                                <span
+                                                    class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-800">
+                                                    {{ ex.process_name }}
+                                                </span>
+                                                {% endif %}
+                                            </td>
+                                            <td class="px-3 py-1.5 text-slate-400 truncate max-w-xs"
+                                                title="{{ ex.filename }}">{{ ex.filename }}</td>
+                                            <td class="px-3 py-1.5 text-right text-slate-200">{{ ex.size_formatted }}
+                                            </td>
+                                            <td class="px-3 py-1.5 text-center text-slate-400">{{ ex.duration }}</td>
+                                            <td class="px-3 py-1.5 text-center">
+                                                {% if ex.status == 'OK' %}
+                                                <span class="text-emerald-400 font-bold">OK</span>
+                                                {% elif ex.status == 'FALHA' %}
+                                                <span class="text-red-400 font-bold"
+                                                    title="{{ ex.error_details }}">FALHA</span>
+                                                {% else %}
+                                                <span class="text-amber-400 font-bold">{{ ex.status }}</span>
+                                                {% endif %}
+                                            </td>
+                                        </tr>
+                                        {% if ex.error_details %}
+                                        <tr class="bg-red-950/20">
+                                            <td colspan="7" class="px-3 py-1.5 text-red-300 text-[11px]">
+                                                <strong>Falha:</strong> {{ ex.error_details }}
+                                            </td>
+                                        </tr>
+                                        {% endif %}
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </details>
+                    </div>
+
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+    </div>
+
+    <script>
+        function setReportDateOffset(daysAgo) {
+            const d = new Date();
+            d.setDate(d.getDate() - daysAgo);
+            const yyyy = d.getFullYear();
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            document.getElementById('rep_date').value = `${yyyy}-${mm}-${dd}`;
+            document.getElementById('backupReportFilterForm').submit();
+        }
+
+        function exportReportPDF() {
+            const dt = document.getElementById('rep_date').value;
+            const srv = document.getElementById('rep_server_id').value;
+            const st = document.getElementById('rep_status').value;
+
+            const params = new URLSearchParams();
+            if (dt) params.append('date', dt);
+            if (srv && srv !== 'all') params.append('server_id', srv);
+            if (st && st !== 'all') params.append('status', st);
+
+            window.open(`{{ url_for('main.backup_report_pdf') }}?${params.toString()}`, '_blank');
+        }
+    </script>
+</body>
+
+</html>

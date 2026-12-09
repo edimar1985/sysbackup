@@ -1,0 +1,143 @@
+<div id="mig-layout-wrapper" class="relative flex flex-col lg:flex-row gap-6 items-start">
+    <!-- Backdrop para fechamento no modo flutuante/desafixado -->
+    <div id="mig-panel-backdrop" class="hidden fixed inset-0 bg-black/60 z-30 backdrop-blur-[2px]"></div>
+
+    <!-- Barra lateral recolhida (Trigger Desktop) -->
+    <div id="mig-collapsed-trigger" class="hidden lg:flex flex-col items-center py-4 px-2 bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700 hover:border-cyan-500/50 rounded-xl cursor-pointer shadow-lg transition-all group sticky top-20 self-start z-20 flex-shrink-0" title="Expandir Move DB (Clonagem)">
+        <div class="p-1 rounded text-cyan-400 group-hover:translate-x-0.5 transition-transform mb-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+        </div>
+        <div class="text-slate-400 group-hover:text-cyan-400 mb-3">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+        </div>
+        <span class="panel-trigger-text text-xs font-semibold text-slate-300 group-hover:text-white tracking-wider whitespace-nowrap select-none">
+            Move DB (Clonagem)
+        </span>
+    </div>
+
+    <!-- Barra horizontal recolhida (Trigger Mobile) -->
+    <div id="mig-collapsed-mobile-trigger" class="w-full flex lg:hidden items-center justify-between py-2.5 px-4 bg-slate-800 border border-slate-700 rounded-lg cursor-pointer text-sm text-cyan-400 font-semibold mb-2 hover:bg-slate-700 hidden">
+        <span class="flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+            Abrir Move DB (Clonagem)
+        </span>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+    </div>
+
+    <!-- Form Card Panel -->
+    <div id="mig-form-panel" class="w-full lg:w-80 xl:w-96 flex-shrink-0 transition-all duration-300">
+        <div class="enterprise-card p-6 sticky top-20 shadow-xl" style="max-height: calc(100vh - 96px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #4a5568 #161b22;">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-cyan-400 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                    Move DB (Clonagem)
+                </h3>
+                <div class="flex items-center gap-1">
+                    <button type="button" id="mig-pin-btn" class="panel-pin-btn p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition-all" title="Fixar / Desafixar painel">
+                        <svg class="w-4 h-4 pin-icon transition-transform duration-200" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M16 4h1a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-1v4l2 3v2h-6v6l-1 1-1-1v-6H5v-2l2-3V7H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h1l1-2h8l1 2z"/>
+                        </svg>
+                    </button>
+                    <button type="button" id="mig-collapse-btn" class="p-1.5 rounded text-slate-400 hover:text-cyan-400 hover:bg-slate-800 transition-colors" title="Minimizar painel lateral">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
+                    </button>
+                </div>
+            </div>
+            <form id="migrationForm" class="space-y-4">
+                <!-- Origem -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Servidor de Origem</label>
+                    <select name="source_server_id" id="mig_source_server" required class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="" disabled selected>Selecione...</option>
+                        {% for id, server in servers.items() %}<option value="{{ id }}">{{ server.name }} ({{ server.host }})</option>{% endfor %}
+                    </select>
+                    <input type="hidden" id="mig_source_version" name="source_server_version">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Banco de Origem</label>
+                    <select name="source_database_name" id="mig_source_db" required class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" disabled>
+                        <option value="" disabled selected>Selecione um servidor</option>
+                    </select>
+                </div>
+
+                <!-- Destino -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Servidor de Destino</label>
+                    <select name="destination_server_id" id="mig_dest_server" required class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                        <option value="" disabled selected>Selecione...</option>
+                        {% for id, server in servers.items() %}<option value="{{ id }}">{{ server.name }} ({{ server.host }})</option>{% endfor %}
+                    </select>
+                    <input type="hidden" id="mig_dest_version" name="destination_server_version">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Novo Nome do Banco</label>
+                    <input type="text" name="new_db_name" id="mig_new_db_name" required class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" placeholder="Ex: meu_banco_clone">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Novo Dono (Owner)</label>
+                    <input type="text" name="new_db_owner" value="postgres" required class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500" placeholder="Ex: postgres">
+                </div>
+
+                <!-- Opções Checkboxes -->
+                <div class="space-y-2 pt-2 border-t border-slate-700/50">
+                    <label class="flex items-center">
+                        <input type="checkbox" id="mig_masking_enabled" name="masking_enabled" class="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-700 border-slate-600">
+                        <span class="ml-2 text-sm text-slate-300">Aplicar Mascaramento de Dados</span>
+                    </label>
+                    <label class="flex items-center">
+                        <input type="checkbox" id="mig_schemas_only" name="schemas_only" class="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-700 border-slate-600">
+                        <span class="ml-2 text-sm text-slate-300">Migrar apenas schemas</span>
+                    </label>
+                    <div id="mig_schemas_container" class="mt-2 hidden">
+                        <label class="block text-xs text-slate-400 mb-1">Schemas</label>
+                        <select id="mig_schemas_select" multiple size="6" class="w-full bg-slate-800/50 border border-slate-700 rounded px-2 py-1 text-xs text-white"></select>
+                        <input type="hidden" name="schemas" id="mig_schemas_input">
+                        <p class="text-[10px] text-slate-500 mt-1">Selecione os schemas a migrar.</p>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Workers em Paralelo</label>
+                    <input type="number" name="parallelism" value="2" min="1" max="8" class="w-full bg-slate-800/50 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 focus:ring-emerald-500 focus:border-emerald-500">
+                </div>
+
+                <button type="submit" id="startMigrationBtn" class="w-full btn-gradient py-2.5 px-4 text-white rounded font-bold shadow-lg transition-transform transform hover:-translate-y-0.5 mt-4">Executar Move DB</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- List Card (Tarefas de Migração Maximizado) -->
+    <div id="mig-content-panel" class="flex-1 min-w-0 w-full transition-all duration-300">
+        <div class="enterprise-card p-6 h-full flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold text-slate-200">Tarefas de Migração</h3>
+                <div class="flex gap-2">
+                    <button onclick="openColumnManager('migrationsTable', ['Data', 'Status', 'Servidor', 'Banco Origem', 'Banco Destino', 'Duração', 'Progresso', 'Log', 'Ações'])" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded border border-slate-600 text-xs flex items-center gap-1">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 00-2-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"></path></svg>
+                        Colunas
+                    </button>
+                </div>
+            </div>
+            <div class="tab-table-scroll flex-grow" style="max-height: calc(100vh - 260px);">
+                <table class="min-w-full divide-y divide-slate-700/50" id="migrationsTable">
+                    <thead class="bg-slate-800/60 sticky top-0 z-10">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Data</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Status</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Servidor</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Banco Origem</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Banco Destino</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Duração</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Progresso</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Log</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase tracking-wider">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-700/50 bg-transparent"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{{ url_for('clone_db_plugin.static', filename='js/clone_db.js') }}?v=3.0" defer></script>

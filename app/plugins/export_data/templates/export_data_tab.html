@@ -1,0 +1,40 @@
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+    <div class="lg:col-span-1">
+        <h2 class="text-xl font-semibold text-cyan-400 mb-4">Exportar Tabela</h2>
+        <form id="exportForm" class="p-6 bg-slate-800/60 rounded-xl border border-slate-700/30 space-y-4" onsubmit="return false;">
+            <select name="server_id" id="export_server" required class="w-full px-4 py-2 bg-slate-900 border border-slate-600 rounded text-white">
+                <option value="" disabled selected>Servidor...</option>
+                {% for id, server in servers.items() %}
+                <option value="{{ id }}">{{ server.name }}</option>
+                {% endfor %}
+            </select>
+            <select name="db_name" id="export_db" required class="w-full px-4 py-2 bg-slate-900 border border-slate-600 rounded text-white" disabled></select>
+            <select name="schema_name" id="export_schema" required class="w-full px-4 py-2 bg-slate-900 border border-slate-600 rounded text-white" disabled></select>
+            <select name="table_name" id="export_table" required class="w-full px-4 py-2 bg-slate-900 border border-slate-600 rounded text-white" disabled></select>
+            <select name="export_format" required class="w-full px-4 py-2 bg-slate-900 border border-slate-600 rounded text-white">
+                <option value="csv">CSV</option>
+                <option value="txt">TXT (Tab-delimited)</option>
+                <option value="sql">SQL (Inserts)</option>
+            </select>
+            <button type="submit" id="startExportBtn" class="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-bold shadow-lg">Exportar Tabela</button>
+        </form>
+    </div>
+    <div class="lg:col-span-2">
+        <h2 class="text-xl font-semibold text-cyan-400 mb-4">Histórico de Exportações</h2>
+        <div class="dash-card rounded-xl overflow-hidden">
+            <table class="min-w-full divide-y divide-slate-700/50">
+                <thead class="bg-slate-900/40">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Data</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Status</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Tabela</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Arquivo</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-slate-400 uppercase">Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="exportsTableBody" class="divide-y divide-slate-700/50 bg-transparent"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+<script src="{{ url_for('export_data_plugin.static', filename='js/export.js') }}?v=2.0" defer></script>

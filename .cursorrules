@@ -1,0 +1,17 @@
+# SysBkpManager - Cursor Rules & Agent Directives
+
+Você está atuando no repositório SysBkpManager. Antes de modificar qualquer código, consulte e respeite estritamente o arquivo AGENTS.md.
+
+Regras Críticas Inegociáveis:
+1. Invariantes de Backup Físico do PostgreSQL:
+   - Backups físicos de cluster contêm 'FULL_CLUSTER' no nome do arquivo.
+   - Jamais inclua dumps lógicos ('_postgres_', '_ALL_') na cadeia de restore físico.
+   - O primeiro backup em 'pg_combinebackup' DEVE ser o FULL base ('backup_type == full'). Diferenciais intermediários nunca podem ser o primeiro item.
+   - Restores diferenciais/incrementais NUNCA podem ser restaurados isoladamente sem o FULL base.
+2. Performance de Rede:
+   - A transferência de clusters (> 1 TB) deve utilizar OpenSSH nativo ('sshpass' + SSH) a 10 Gbps, nunca Paramiko puro.
+   - Drenos de stderr em threads dedicadas são obrigatórios para evitar deadlocks de janela SSH.
+3. Timeouts Celery:
+   - 'soft_time_limit=144000' (40h) e 'time_limit=147600' (41h) em restore.py não devem ser reduzidos.
+4. Teste de Regressão:
+   - Antes de concluir, execute: python -m unittest tests/test_restore_regression.py

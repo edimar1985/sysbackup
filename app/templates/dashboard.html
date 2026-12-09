@@ -1,0 +1,202 @@
+<div id="dashboardBoard" class="space-y-6">
+    <div class="dashboard-widget rounded-2xl border border-slate-700 bg-slate-900/80 p-5 shadow-2xl shadow-black/20" data-widget-id="header" style="resize: both; overflow: auto; min-height: 140px;">
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+                <h2 class="text-2xl font-semibold text-white">Monitoramento operacional de backups e infraestrutura</h2>
+                <p class="mt-2 text-sm text-slate-400">Visão em tempo real com saúde geral, volume de dados, tendência de jobs e uso de armazenamento.</p>
+                <p id="dashboardLoadState" class="mt-2 text-sm text-slate-400">Carregando dados do painel...</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+                <button id="toggleDashboardEdit" type="button" class="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm text-cyan-200">Editar painel</button>
+                <button id="resetDashboardLayout" type="button" class="rounded-lg border border-slate-600 bg-slate-800/70 px-3 py-2 text-sm text-slate-200">Resetar</button>
+                <div class="flex items-center gap-3 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-300">
+                    <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+                    Sistema online · atualização a cada 30s
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="dashboardEditorPanel" class="hidden rounded-2xl border border-cyan-500/20 bg-slate-950/70 p-4 text-sm text-slate-300">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <p class="font-semibold text-white">Editor do painel</p>
+                <p class="text-xs text-slate-400">Ative o modo de edição para arrastar, redimensionar ou ocultar blocos.</p>
+            </div>
+            <div class="flex flex-wrap gap-2" id="widgetVisibilityControls"></div>
+        </div>
+    </div>
+
+    <div class="dashboard-grid grid gap-3 md:grid-cols-3">
+        <div id="dashboardHealthCard" class="group relative rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4 transition-all duration-200 cursor-pointer hover:border-amber-500/50 hover:bg-slate-800/80 shadow-sm hover:shadow-amber-500/10" title="Clique para ver os pontos de atenção em detalhes">
+            <div class="flex items-center justify-between">
+                <p class="text-[11px] uppercase tracking-[0.25em] text-emerald-300">Status geral</p>
+                <span id="openAttentionBadge" class="hidden rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-300 border border-amber-500/40 group-hover:bg-amber-500/30 transition">
+                    Ver detalhes →
+                </span>
+            </div>
+            <p id="dashboardHealthStatus" class="mt-2 text-lg font-semibold text-white">Operacional</p>
+            <p class="mt-1 text-sm text-emerald-200">Saúde do ambiente de backups</p>
+            <div class="mt-2 flex items-center justify-between">
+                <p id="dashboardHealthHint" class="text-xs text-emerald-200/80">Aguardando atualização do painel...</p>
+                <span id="attentionCardActionLink" class="hidden text-xs text-amber-300 underline font-medium hover:text-amber-200">Revisar pontos</span>
+            </div>
+        </div>
+        <div class="rounded-2xl border border-cyan-500/20 bg-cyan-500/10 p-4">
+            <p class="text-[11px] uppercase tracking-[0.25em] text-cyan-300">Saúde dos Backups</p>
+            <p id="dashboardUptimeValue" class="mt-2 text-lg font-semibold text-white">100%</p>
+            <p class="mt-1 text-sm text-cyan-200">Baseado na taxa de sucesso recente</p>
+        </div>
+        <div class="rounded-2xl border border-slate-700 bg-slate-900/70 p-4">
+            <p class="text-[11px] uppercase tracking-[0.25em] text-slate-400">Última atualização</p>
+            <p id="dashboardLastUpdated" class="mt-2 text-lg font-semibold text-white">--</p>
+            <p class="mt-1 text-sm text-slate-400">Atualização automática a cada 30s</p>
+        </div>
+    </div>
+
+    <div class="dashboard-grid grid gap-4 xl:grid-cols-4 md:grid-cols-2">
+        <div class="dashboard-widget rounded-2xl border border-slate-700 bg-slate-900/80 p-4" data-widget-id="kpi-servers" data-widget-title="Servidores" style="resize: both; overflow: auto; min-height: 120px;">
+            <p class="text-sm text-slate-400">Servidores</p>
+            <p id="kpi_servers" class="mt-2 text-3xl font-semibold text-white">{{ total_servers }}</p>
+        </div>
+        <div class="dashboard-widget rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4" data-widget-id="kpi-success" data-widget-title="Jobs com sucesso" style="resize: both; overflow: auto; min-height: 120px;">
+            <p class="text-sm text-emerald-300">Jobs com sucesso</p>
+            <p id="kpi_success" class="mt-2 text-3xl font-semibold text-white">0</p>
+        </div>
+        <div class="dashboard-widget rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4" data-widget-id="kpi-failed" data-widget-title="Falhas" style="resize: both; overflow: auto; min-height: 120px;">
+            <p class="text-sm text-amber-300">Falhas</p>
+            <p id="kpi_failed" class="mt-2 text-3xl font-semibold text-white">0</p>
+        </div>
+        <div class="dashboard-widget rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-4" data-widget-id="kpi-storage" data-widget-title="Uso de storage" style="resize: both; overflow: auto; min-height: 120px;">
+            <p class="text-sm text-cyan-300">Uso de storage</p>
+            <p id="kpi_storage" class="mt-2 text-3xl font-semibold text-white">0 GB</p>
+            <p id="kpi_storage_hint" class="mt-2 text-xs text-cyan-200/80">Dados recentes</p>
+        </div>
+    </div>
+
+    <div class="dashboard-grid grid gap-6 xl:grid-cols-[1.4fr_0.9fr]">
+        <div class="dashboard-widget rounded-2xl border border-slate-700 bg-slate-900/80 p-5" data-widget-id="traffic" data-widget-title="Volume de dados" style="resize: both; overflow: auto; min-height: 320px;">
+            <div class="mb-4 flex items-center justify-between">
+                <div>
+                    <h3 class="text-lg font-semibold text-white">Volume de dados processado</h3>
+                    <p class="text-sm text-slate-400">Volume de dados processado · Velocidade de transferência · Atividade de backup por período</p>
+                </div>
+            </div>
+            <div class="h-72">
+                <canvas id="telemetryTrafficChart"></canvas>
+            </div>
+        </div>
+        <div class="dashboard-widget rounded-2xl border border-slate-700 bg-slate-900/80 p-5" style="resize: both; overflow: auto; min-height: 320px;">
+            <div class="mb-4 flex items-center justify-between">
+                <div>
+                    <h3 class="text-lg font-semibold text-white">Status de jobs</h3>
+                    <p class="text-sm text-slate-400">Resumo operacional</p>
+                </div>
+            </div>
+            <div class="h-72">
+                <canvas id="telemetryJobsChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="dashboard-grid grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+        <!-- Coluna Esquerda: Uso de Storage + Containers Docker -->
+        <div class="space-y-6">
+            <div class="dashboard-widget rounded-2xl border border-slate-700 bg-slate-900/80 p-5" data-widget-id="storage" data-widget-title="Uso de storage" style="resize: both; overflow: auto; min-height: 320px;">
+                <div class="mb-4 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-lg font-semibold text-white">Uso de storage</h3>
+                        <p class="text-sm text-slate-400">Capacidade estimada para backups recentes</p>
+                    </div>
+                </div>
+                <div class="h-72">
+                    <canvas id="telemetryStorageChart"></canvas>
+                </div>
+            </div>
+
+            <div class="dashboard-widget rounded-2xl border border-slate-700 bg-slate-900/80 p-5" data-widget-id="docker-containers" data-widget-title="Containers Docker" style="resize: both; overflow: auto; min-height: 320px;">
+                <div class="mb-4 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-lg font-semibold text-white">Containers Docker</h3>
+                        <p class="text-sm text-slate-400">Consumo de recursos em tempo real (stats)</p>
+                    </div>
+                </div>
+                <div class="grid gap-4 md:grid-cols-2" id="containerHealthList">
+                    <!-- Gerado dinamicamente via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Coluna Direita: Últimos Jobs -->
+        <div class="dashboard-widget rounded-2xl border border-slate-700 bg-slate-900/80 p-5" style="resize: both; overflow: auto; min-height: 320px;">
+            <div class="mb-4 flex items-center justify-between">
+                <div>
+                    <h3 class="text-lg font-semibold text-white">Últimos jobs</h3>
+                    <p class="text-sm text-slate-400">Atividade recente</p>
+                </div>
+            </div>
+            <div class="space-y-3" id="latestJobsList"></div>
+        </div>
+    </div>
+
+    <!-- painel 'Saúde do host e containers' removido conforme solicitado -->
+
+    <div class="dashboard-widget rounded-2xl border border-rose-500/20 bg-rose-500/10 p-5" data-widget-id="failures" data-widget-title="Backups falhos" style="resize: both; overflow: auto; min-height: 220px;">
+        <div class="mb-4 flex items-center justify-between">
+            <div>
+                <h3 class="text-lg font-semibold text-white">Backups falhos</h3>
+                <p class="text-sm text-rose-200">Análise sugerida por IA e ação de retry quando possível.</p>
+            </div>
+        </div>
+        <div id="failedBackupsList" class="space-y-3"></div>
+    </div>
+</div>
+
+<!-- Modal Popup de Pontos de Atenção do Ambiente -->
+<div id="attentionPointsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm transition-opacity">
+    <div class="relative w-full max-w-3xl rounded-2xl border border-amber-500/40 bg-slate-900 shadow-2xl p-6 max-h-[85vh] flex flex-col">
+        <!-- Header -->
+        <div class="flex items-start justify-between pb-4 border-b border-slate-800">
+            <div class="flex items-center gap-3">
+                <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                        Pontos de Atenção do Ambiente
+                        <span id="modalAlertsCount" class="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold">0</span>
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Falhas recentes e jobs que necessitam de revisão no ambiente de backups</p>
+                </div>
+            </div>
+            <button id="closeAttentionModalBtn" type="button" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+
+        <!-- Filtros de Categoria (Todos, Falhas, Em Execução) -->
+        <div class="flex gap-2 pt-3 pb-2 text-xs">
+            <button type="button" class="attention-filter-btn px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-medium transition" data-filter="all">Todos (<span id="filterAllCount">0</span>)</button>
+            <button type="button" class="attention-filter-btn px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition" data-filter="Falha">Falhas (<span id="filterFailuresCount">0</span>)</button>
+            <button type="button" class="attention-filter-btn px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition" data-filter="Em Execução">Em Execução (<span id="filterRunningCount">0</span>)</button>
+        </div>
+
+        <!-- Lista de Itens com rolagem suave -->
+        <div id="attentionPointsList" class="flex-1 overflow-y-auto space-y-3 pr-1 my-2">
+            <!-- Preenchido via JavaScript -->
+        </div>
+
+        <!-- Footer -->
+        <div class="pt-4 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+            <label class="flex items-center gap-2 cursor-pointer select-none">
+                <input type="checkbox" id="dontShowAgainSession" class="rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-amber-500/40">
+                <span>Não abrir este popup automaticamente nesta sessão</span>
+            </label>
+            <button type="button" id="dismissAttentionModalBtn" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-medium transition">
+                Fechar
+            </button>
+        </div>
+    </div>
+</div>

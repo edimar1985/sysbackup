@@ -7,6 +7,68 @@ from app.config_utils import save_config, save_configs, get_config
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
 
+
+def _safe_int(value, default):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def get_celery_pool_status(timeout=1.5):
+    """Consulta os workers Celery ativos e retorna contagem real de processos no pool."""
+    try:
+        from app.celery_app import celery
+        stats = celery.control.inspect(timeout=timeout).stats() or {}
+        workers = []
+        total_processes = 0
+        for worker_name, wstats in stats.items():
+            pool = (wstats or {}).get('pool') or {}
+            procs = pool.get('processes') or []
+            max_conc = pool.get('max-concurrency') or 0
+            live_procs = len(procs) if procs else max_conc
+            total_processes += live_procs
+            workers.append({
+                'name': worker_name,
+                'processes': live_procs,
+                'boot_max_concurrency': max_conc,
+            })
+        return {
+            'available': bool(workers),
+            'total_processes': total_processes,
+            'workers': workers,
+        }
+    except Exception:
+        return {'available': False, 'total_processes': 0, 'workers': []}
+
+
+def sync_celery_worker_pool(desired_total, max_cap=64, timeout=2.0):
+    """Expande automaticamente o pool do(s) worker(s) Celery via pool_grow quando os limites
+    configurados na tela superam a quantidade atual de processos do worker."""
+    target = max(1, min(int(desired_total), int(max_cap)))
+    status = get_celery_pool_status(timeout=timeout)
+    if not status['available']:
+        return {'grown': False, 'reason': 'worker_unavailable', 'target': target, 'before': 0}
+
+    current_total = status['total_processes']
+    if current_total >= target:
+        return {'grown': False, 'reason': 'already_sufficient', 'target': target, 'before': current_total}
+
+    delta = target - current_total
+    primary_worker = status['workers'][0]['name']
+    try:
+        from app.celery_app import celery
+        celery.control.pool_grow(n=delta, destination=[primary_worker])
+        return {
+            'grown': True,
+            'worker': primary_worker,
+            'delta': delta,
+            'before': current_total,
+            'target': target,
+        }
+    except Exception as e:
+        return {'grown': False, 'reason': str(e), 'target': target, 'before': current_total}
+
 def admin_required(f):
     @wraps(f)
     @login_required
@@ -94,7 +156,30 @@ def admin_panel():
                 save_configs(new_configs)
                 db.session.add(AuditLog(user_id=current_user.id, action='update_settings', target_type='System', details={'message': 'Configurações atualizadas e protegidas'}))
                 db.session.commit()
-                flash('Configurações salvas com sucesso (Criptografadas no DB)!', 'success')
+
+                concurrency_keys = {
+                    'max_concurrency', 'max_logical_concurrency',
+                    'max_physical_concurrency', 'max_wal_concurrency',
+                    'max_restore_concurrency'
+                }
+                if concurrency_keys.intersection(new_configs.keys()):
+                    logical_c = _safe_int(get_config('max_logical_concurrency', 5), 5)
+                    physical_c = _safe_int(get_config('max_physical_concurrency', 3), 3)
+                    wal_c = _safe_int(get_config('max_wal_concurrency', 5), 5)
+                    restore_c = _safe_int(get_config('max_restore_concurrency', 3), 3)
+                    global_c = _safe_int(get_config('max_concurrency', 5), 5)
+                    desired_pool = max(logical_c + physical_c + wal_c + restore_c, global_c)
+                    sync_res = sync_celery_worker_pool(desired_pool)
+                    if sync_res.get('grown'):
+                        flash(
+                            f"Configurações salvas! Pool do Celery ({sync_res['worker']}) expandido ao vivo de "
+                            f"{sync_res['before']} para {sync_res['target']} processos (+{sync_res['delta']}).",
+                            'success'
+                        )
+                    else:
+                        flash('Configurações salvas com sucesso (Criptografadas no DB)!', 'success')
+                else:
+                    flash('Configurações salvas com sucesso (Criptografadas no DB)!', 'success')
                 
         except Exception as e:
             db.session.rollback()
@@ -131,11 +216,24 @@ def admin_panel():
     configs['database_url'] = current_app.config.get('SQLALCHEMY_DATABASE_URI', '')
     configs['encryption_key'] = current_app.config.get('ENCRYPTION_KEY', '')
 
+    configured_pool_sum = (
+        _safe_int(configs.get('max_logical_concurrency') or 5, 5)
+        + _safe_int(configs.get('max_physical_concurrency') or 3, 3)
+        + _safe_int(configs.get('max_wal_concurrency') or 5, 5)
+        + _safe_int(configs.get('max_restore_concurrency') or 3, 3)
+    )
+    celery_pool_status = get_celery_pool_status(timeout=1.5)
+    celery_pool_status['configured_sum'] = max(
+        configured_pool_sum,
+        _safe_int(configs.get('max_concurrency') or 5, 5)
+    )
+
     return render_template('admin.html', 
                            users=users, 
                            roles=roles, 
                            all_servers=all_servers, 
                            all_schedules=all_schedules,
+                           celery_pool_status=celery_pool_status,
                            **configs)
 
 @admin_bp.route('/user', methods=['POST'])

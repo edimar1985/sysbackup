@@ -180,6 +180,23 @@
                 </div>
                 Configurações Gerais
             </h2>
+            {% if celery_pool_status is defined %}
+            <div class="mb-4 px-4 py-3 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 {% if celery_pool_status.available and celery_pool_status.total_processes < celery_pool_status.configured_sum %}bg-amber-900/20 border-amber-500/40 text-amber-200{% else %}bg-gray-800/70 border-gray-600/60 text-gray-300{% endif %}">
+                <div>
+                    <span class="font-semibold text-white">Pool do Worker Celery:</span>
+                    {% if celery_pool_status.available %}
+                        <span class="font-mono text-teal-300">{{ celery_pool_status.total_processes }} processos ativos</span>
+                        <span class="mx-2 text-gray-500">|</span>
+                        <span>Demanda configurada abaixo: <strong class="font-mono text-white">{{ celery_pool_status.configured_sum }}</strong> (Lógicos + Físicos + WAL + Restores)</span>
+                    {% else %}
+                        <span class="text-gray-400">Worker Celery não respondeu à inspeção rápida</span>
+                    {% endif %}
+                </div>
+                {% if celery_pool_status.available and celery_pool_status.total_processes < celery_pool_status.configured_sum %}
+                <span class="text-amber-300">Ao clicar em Salvar, o pool do worker será expandido automaticamente ao vivo.</span>
+                {% endif %}
+            </div>
+            {% endif %}
             <form method="POST" action="{{ url_for('admin.admin_panel') }}" class="space-y-4">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div>

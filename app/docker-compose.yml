@@ -61,7 +61,7 @@ services:
       context: ..
       dockerfile: Dockerfile
     container_name: sis_bkprest_worker
-    command: ["celery", "-A", "app.celery_app.celery", "worker", "--loglevel=info", "-Q", "queue_logical,queue_physical,queue_maintenance"]
+    command: ["celery", "-A", "app.celery_app.celery", "worker", "--loglevel=info", "--autoscale=40,8", "-Q", "queue_logical,queue_physical,queue_maintenance"]
     volumes:
       - ${HOST_BACKUP_DEV:-/backup/postgresql/DEV}:/app/backups/DEV
       - ${HOST_BACKUP_PRD:-/backup/postgresql/PRD}:/app/backups/PRD

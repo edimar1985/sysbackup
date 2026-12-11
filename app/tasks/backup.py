@@ -42,69 +42,84 @@ def collect_server_specs_via_ssh(server):
     
     specs = {}
     
-    def run_cmd(cmd, env=None):
-        """Executa comando SSH. Se `env` for fornecido, injeta variáveis de ambiente
-        no canal sem expô-las na string do comando (evita vazamento em ps aux/logs)."""
+    def run_cmd(cmd, env=None, cmd_timeout=10):
+        """Executa comando SSH com timeout estrito e stdin fechado para nunca travar o worker
+        caso algum comando (ex: sudo/psql) aguarde entrada interativa."""
         try:
-            _, stdout, stderr = ssh.exec_command(cmd, environment=env or {})
+            stdin, stdout, stderr = ssh.exec_command(cmd, timeout=cmd_timeout, environment=env or {})
+            try:
+                stdin.close()
+            except Exception:
+                pass
+            try:
+                stdout.channel.settimeout(cmd_timeout)
+                stderr.channel.settimeout(cmd_timeout)
+            except Exception:
+                pass
             out = stdout.read().decode('utf-8', errors='ignore').strip()
             err = stderr.read().decode('utf-8', errors='ignore').strip()
             return out if out else err
         except Exception as e:
             return f"Error: {str(e)}"
-            
-    specs['last_updated'] = datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')
-    specs['os_distro'] = run_cmd("cat /etc/*release | grep -E '^PRETTY_NAME=' | cut -d= -f2 | tr -d '\"'")
-    specs['os_kernel'] = run_cmd("uname -r")
-    specs['hostname'] = run_cmd("hostname")
-    specs['timezone'] = run_cmd("timedatectl | grep 'Time zone' | awk '{print $3}'")
-    if not specs['timezone'] or "error" in specs['timezone'].lower() or not specs['timezone'].strip():
-        specs['timezone'] = run_cmd("date +%Z")
-    specs['locale'] = run_cmd("locale | grep LANG=")
-    specs['cpu'] = run_cmd("lscpu")
-    specs['ram'] = run_cmd("free -h")
-    specs['arch'] = run_cmd("uname -m")
-    specs['disk'] = run_cmd("df -h")
-    specs['lvm'] = run_cmd("sudo lvs || lvs")
-    specs['network'] = run_cmd("ip a || ifconfig")
-    specs['dns'] = run_cmd("cat /etc/resolv.conf | grep nameserver")
-    specs['firewall'] = run_cmd("sudo ufw status || iptables -L -n")
-    specs['selinux'] = run_cmd("sestatus || getenforce")
-    specs['ulimit'] = run_cmd("ulimit -a")
-    specs['openssh_version'] = run_cmd("ssh -V 2>&1")
-    specs['service_status'] = run_cmd("sudo systemctl status postgresql || sudo service postgresql status")
     
-    pg_port = server.port if server.port else 5432
-    pg_user = server.username if server.username else 'postgres'
-    pg_password = server.get_password()
-    
-    def run_pg_query(query):
-        # SEGURANÇA: PGPASSWORD é injetado via variável de ambiente no canal SSH,
-        # não interpolado na string do comando. Isso impede exposição em `ps aux`
-        # e nos logs do servidor remoto.
-        cmd = f"psql -h localhost -p {pg_port} -U {pg_user} -d postgres -t -c \"{query}\""
-        return run_cmd(cmd, env={'PGPASSWORD': pg_password})
-    
-    specs['pg_version'] = run_pg_query("SELECT version()")
-    specs['pg_data_directory'] = run_pg_query("SHOW data_directory")
-    specs['pg_collation'] = run_pg_query("SHOW lc_collate")
-    
-    exts_raw = run_pg_query("SELECT extname FROM pg_extension")
-    specs['pg_extensions'] = [x.strip() for x in exts_raw.split('\n') if x.strip()]
-    
-    tbsp_raw = run_pg_query("SELECT spcname FROM pg_tablespace")
-    specs['pg_tablespaces'] = [x.strip() for x in tbsp_raw.split('\n') if x.strip()]
-    
-    settings_raw = run_pg_query("SELECT name, setting FROM pg_settings WHERE name IN ('max_connections', 'shared_buffers', 'work_mem', 'maintenance_work_mem', 'effective_cache_size')")
-    pg_settings = {}
-    for line in settings_raw.split('\n'):
-        parts = line.split('|')
-        if len(parts) == 2:
-            pg_settings[parts[0].strip()] = parts[1].strip()
-    specs['pg_settings'] = pg_settings
-    
-    ssh.close()
-    return specs
+    try:
+        specs['last_updated'] = datetime.datetime.now().strftime('%d/%m/%Y %H:%M:%S')
+        specs['os_distro'] = run_cmd("cat /etc/*release | grep -E '^PRETTY_NAME=' | cut -d= -f2 | tr -d '\"'")
+        specs['os_kernel'] = run_cmd("uname -r")
+        specs['hostname'] = run_cmd("hostname")
+        specs['timezone'] = run_cmd("timedatectl | grep 'Time zone' | awk '{print $3}'")
+        if not specs['timezone'] or "error" in specs['timezone'].lower() or not specs['timezone'].strip():
+            specs['timezone'] = run_cmd("date +%Z")
+        specs['locale'] = run_cmd("locale | grep LANG=")
+        specs['cpu'] = run_cmd("lscpu")
+        specs['ram'] = run_cmd("free -h")
+        specs['arch'] = run_cmd("uname -m")
+        specs['disk'] = run_cmd("df -h")
+        # CRÍTICO: usar sempre `sudo -n` (non-interactive) para nunca bloquear esperando senha no stdin
+        specs['lvm'] = run_cmd("sudo -n lvs 2>/dev/null || lvs 2>/dev/null || true")
+        specs['network'] = run_cmd("ip a || ifconfig")
+        specs['dns'] = run_cmd("cat /etc/resolv.conf | grep nameserver")
+        specs['firewall'] = run_cmd("sudo -n ufw status 2>/dev/null || sudo -n iptables -L -n 2>/dev/null || true")
+        specs['selinux'] = run_cmd("sestatus 2>/dev/null || getenforce 2>/dev/null || true")
+        specs['ulimit'] = run_cmd("ulimit -a")
+        specs['openssh_version'] = run_cmd("ssh -V 2>&1")
+        specs['service_status'] = run_cmd("sudo -n systemctl status postgresql --no-pager 2>/dev/null || sudo -n service postgresql status 2>/dev/null || true")
+        
+        pg_port = server.port if server.port else 5432
+        pg_user = server.username if server.username else 'postgres'
+        pg_password = server.get_password()
+        
+        def run_pg_query(query):
+            # SEGURANÇA: PGPASSWORD é injetado via variável de ambiente no canal SSH,
+            # não interpolado na string do comando. Isso impede exposição em `ps aux`
+            # e nos logs do servidor remoto. `-w` impede prompt interativo caso AcceptEnv rejeite PGPASSWORD.
+            cmd = f"psql -w -h localhost -p {pg_port} -U {pg_user} -d postgres -t -c \"{query}\""
+            return run_cmd(cmd, env={'PGPASSWORD': pg_password})
+        
+        specs['pg_version'] = run_pg_query("SELECT version()")
+        specs['pg_data_directory'] = run_pg_query("SHOW data_directory")
+        specs['pg_collation'] = run_pg_query("SHOW lc_collate")
+        
+        exts_raw = run_pg_query("SELECT extname FROM pg_extension")
+        specs['pg_extensions'] = [x.strip() for x in exts_raw.split('\n') if x.strip()]
+        
+        tbsp_raw = run_pg_query("SELECT spcname FROM pg_tablespace")
+        specs['pg_tablespaces'] = [x.strip() for x in tbsp_raw.split('\n') if x.strip()]
+        
+        settings_raw = run_pg_query("SELECT name, setting FROM pg_settings WHERE name IN ('max_connections', 'shared_buffers', 'work_mem', 'maintenance_work_mem', 'effective_cache_size')")
+        pg_settings = {}
+        for line in settings_raw.split('\n'):
+            parts = line.split('|')
+            if len(parts) == 2:
+                pg_settings[parts[0].strip()] = parts[1].strip()
+        specs['pg_settings'] = pg_settings
+        
+        return specs
+    finally:
+        try:
+            ssh.close()
+        except Exception:
+            pass
 
 
 @shared_task(bind=True, acks_late=True, reject_on_worker_lost=True, max_retries=None, name='app.tasks.perform_backup',
@@ -180,13 +195,18 @@ def perform_backup(self, task_id, server_id, db_name, backup_destination_path, s
         # --- AUTO-HEALING DE TAREFAS ZUMBIS ANTERIORES (> 48H E REALMENTE INATIVAS) ---
         # Nunca encerra uma tarefa que esteja confirmada como ativa no Celery ou gravando em disco
         # (bancos multi-TB como MySQL 2.6 TB / Postgres físico 2 TB podem levar > 12h legitimamente).
+        # Usa FOR UPDATE SKIP LOCKED para nunca empilhar workers em Lock (transactionid/tuple).
         try:
             cutoff_time = dt.utcnow() - timedelta(hours=48)
-            stale_tasks = Backup.query.filter(
+            stale_q = Backup.query.filter(
                 Backup.status.in_(['Running', 'Backing up']),
                 Backup.task_id != task_id,
                 (Backup.started_at < cutoff_time) | (Backup.started_at.is_(None) & (Backup.created_at < cutoff_time))
-            ).all()
+            )
+            try:
+                stale_tasks = stale_q.with_for_update(skip_locked=True).all()
+            except Exception:
+                stale_tasks = stale_q.all()
             if stale_tasks:
                 active_ids = set()
                 try:
@@ -229,6 +249,11 @@ def perform_backup(self, task_id, server_id, db_name, backup_destination_path, s
                     marked_any = True
                 if marked_any:
                     db.session.commit()
+                else:
+                    # Libera qualquer lock de leitura/FOR UPDATE adquirido na transação
+                    db.session.rollback()
+            else:
+                db.session.rollback()
         except Exception as stale_err:
             db.session.rollback()
             print(f"WORKER: Erro ao limpar tarefas zumbis: {stale_err}", flush=True)
@@ -643,8 +668,13 @@ def perform_backup(self, task_id, server_id, db_name, backup_destination_path, s
 
             if final_upload_path and os.path.exists(final_upload_path):
                 new_backup.size_bytes = os.path.getsize(final_upload_path)
+            # CRÍTICO: Comita filename/size_bytes/checksum ANTES de iniciar upload para nuvem ou SSH.
+            # Evita deixar transação aberta ('idle in transaction') segurando row lock na tabela backups
+            # durante horas de upload no obsutil/S3.
+            db.session.commit()
         else:
             log_and_flush("Backup Restic concluído. Sincronização com a nuvem deve ser feita separadamente.")
+            db.session.commit()
 
         if cloud_storage_id and final_upload_path:
             try:
@@ -658,19 +688,30 @@ def perform_backup(self, task_id, server_id, db_name, backup_destination_path, s
                 update_log(task_id, f"Falha no upload para nuvem: {upload_error}", level='WARNING')
 
         # Coleta snapshot de especificações para o Playbook de DR (Modo Desastre)
-        if db_type == 'postgres' and mode != 'log' and server.ssh_user:
+        # Cooldown de 6h por servidor e pula WAL/log: evita abrir sessões SSH redundantes
+        # a cada 10 min de coleta WAL ou em múltiplos dumps lógicos de um mesmo host.
+        if db_type == 'postgres' and mode not in ('log', 'wal') and server.ssh_user:
             try:
-                log_and_flush("Coletando especificações de hardware e PostgreSQL para o Playbook de DR (Modo Desastre)...")
-                specs = collect_server_specs_via_ssh(server)
                 from app.models import ServerSpecsHistory
-                new_snap = ServerSpecsHistory(
-                    server_id=server.id,
-                    specs=json.dumps(specs)
-                )
-                db.session.add(new_snap)
-                db.session.commit()
-                log_and_flush("Snapshot de especificações coletado e salvo com sucesso no histórico de DR.")
+                recent_spec = ServerSpecsHistory.query.filter(
+                    ServerSpecsHistory.server_id == server.id,
+                    ServerSpecsHistory.timestamp >= dt.utcnow() - timedelta(hours=6),
+                ).first()
+                db.session.commit()  # Fecha transação de leitura antes de abrir SSH
+                if recent_spec:
+                    log_and_flush("Snapshot de especificações DR já coletado nas últimas 6h para este servidor. Pulando coleta redundante.")
+                else:
+                    log_and_flush("Coletando especificações de hardware e PostgreSQL para o Playbook de DR (Modo Desastre)...")
+                    specs = collect_server_specs_via_ssh(server)
+                    new_snap = ServerSpecsHistory(
+                        server_id=server.id,
+                        specs=json.dumps(specs)
+                    )
+                    db.session.add(new_snap)
+                    db.session.commit()
+                    log_and_flush("Snapshot de especificações coletado e salvo com sucesso no histórico de DR.")
             except Exception as spec_err:
+                db.session.rollback()
                 log_and_flush(f"Aviso: Não foi possível coletar especificações do servidor para o DR: {spec_err}")
 
         if new_backup.mode == 'physical':

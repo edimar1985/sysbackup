@@ -4,6 +4,7 @@ import json
 import subprocess
 import io
 import re
+import threading
 from uuid import uuid4
 from datetime import datetime as dt, timedelta
 from flask import current_app
@@ -209,6 +210,93 @@ def _resolve_environment_folder(server):
         return 'DEV'
     return 'PRD'
 
+def _run_obsutil_with_stall_detection(command, env, log_callback, stall_timeout_seconds=1800, poll_interval=2.0):
+    """
+    Executa obsutil cp drenando stdout/stderr em thread dedicada (evita deadlock de pipe)
+    e monitorando atividade em tempo real. Se o processo ficar totalmente congelado sem
+    produzir nenhum byte de saída por `stall_timeout_seconds`, encerra o processo para
+    evitar travamento permanente de slots do Celery Worker.
+    """
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+    )
+
+    output_buffer = []
+    last_activity = [time.time()]
+
+    def _reader():
+        pending = ""
+        try:
+            while True:
+                chunk = process.stdout.read(4096)
+                if not chunk:
+                    break
+                last_activity[0] = time.time()
+                text = chunk.decode('utf-8', errors='ignore').replace('\r', '\n')
+                pending += text
+                while '\n' in pending:
+                    line, pending = pending.split('\n', 1)
+                    stripped = line.strip()
+                    if stripped:
+                        output_buffer.append(stripped)
+                        if len(output_buffer) > 200:
+                            del output_buffer[:-200]
+                        if log_callback:
+                            try:
+                                log_callback(stripped)
+                            except Exception:
+                                pass
+            if pending.strip():
+                stripped = pending.strip()
+                output_buffer.append(stripped)
+                if log_callback:
+                    try:
+                        log_callback(stripped)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        finally:
+            try:
+                if process.stdout:
+                    process.stdout.close()
+            except Exception:
+                pass
+
+    reader_thread = threading.Thread(target=_reader, daemon=True)
+    reader_thread.start()
+
+    stalled = False
+    while process.poll() is None:
+        if (time.time() - last_activity[0]) >= stall_timeout_seconds:
+            stalled = True
+            try:
+                process.terminate()
+                process.wait(timeout=5)
+            except Exception:
+                try:
+                    process.kill()
+                    process.wait(timeout=5)
+                except Exception:
+                    pass
+            break
+        time.sleep(poll_interval)
+
+    reader_thread.join(timeout=5)
+
+    if stalled:
+        mins = round(stall_timeout_seconds / 60, 1)
+        raise TimeoutError(
+            f"Upload obsutil interrompido por inatividade/travamento ({mins} min sem nenhuma resposta). "
+            f"Slot do worker liberado automaticamente."
+        )
+
+    return process.returncode, output_buffer
+
+
 def upload_backup_to_cloud(local_path, filename, task_id, log_callback):
     with db.session.no_autoflush:
         backup = Backup.query.filter_by(task_id=task_id).first()
@@ -224,11 +312,24 @@ def upload_backup_to_cloud(local_path, filename, task_id, log_callback):
         region_name = storage.region
         
         cloud_base_folder = get_config_service('cloud_base_folder', 'SYSBACKUPMANAGER')
+        limit_bits = get_current_traffic_limit(unit='bits')
+        try:
+            obsutil_stall_timeout = int(get_config_service('obsutil_stall_timeout', '1800'))
+        except Exception:
+            obsutil_stall_timeout = 1800
         
         server_folder = backup.server.name.replace(' ', '_') if backup.server else "Unknown_Server"
         # MODIFICADO: Agora mapeia de forma limpa para corresponder ao padrão local (DEV, PREPRD, PRD)
         environment_folder = _resolve_environment_folder(backup.server)
         date_folder = backup.created_at.strftime('%Y-%m-%d')
+        immutable_days = backup.schedule.immutable_days if (backup.schedule and backup.schedule.immutable_days) else 0
+
+    # CRÍTICO: Encerra a transação de leitura do PostgreSQL ANTES de iniciar upload em rede
+    # para nunca manter conexão 'idle in transaction' durante horas de transferência.
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
 
     if not provider or not bucket_name:
         log_callback("Aviso: Armazenamento em nuvem configurado, mas provedor ou bucket não definidos.")
@@ -240,8 +341,8 @@ def upload_backup_to_cloud(local_path, filename, task_id, log_callback):
 
         cloud_key = f"{cloud_base_folder}/{environment_folder}/{server_folder}/{date_folder}/{filename}"
         extra_args = {}
-        if backup.schedule and backup.schedule.immutable_days > 0:
-            retain_until = dt.utcnow() + timedelta(days=backup.schedule.immutable_days)
+        if immutable_days > 0:
+            retain_until = dt.utcnow() + timedelta(days=immutable_days)
             extra_args['ObjectLockMode'] = 'COMPLIANCE'
             extra_args['ObjectLockRetainUntilDate'] = retain_until
             log_callback(f"🔒 Aplicando Object Lock (COMPLIANCE) até {retain_until.strftime('%Y-%m-%d')}")
@@ -277,7 +378,14 @@ def upload_backup_to_cloud(local_path, filename, task_id, log_callback):
                             pass
                     except Exception:
                         pass
-                    subprocess.run(['obsutil', 'config', '-i', access_key, '-k', secret_key, '-e', final_endpoint, '-config', config_path], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=obs_env)
+                    subprocess.run(
+                        ['obsutil', 'config', '-i', access_key, '-k', secret_key, '-e', final_endpoint, '-config', config_path],
+                        check=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        env=obs_env,
+                        timeout=60,
+                    )
                     obs_destination = f"obs://{bucket_name}/{cloud_key}"
                     command = ['obsutil', 'cp', local_path, obs_destination, '-config', config_path, '-f', '-u']
                 except Exception as e:
@@ -303,7 +411,6 @@ def upload_backup_to_cloud(local_path, filename, task_id, log_callback):
                     except Exception as ex2:
                         raise Exception(f"obsutil config falhou: {err_msg}; boto3 fallback também falhou: {ex2}")
                 
-                limit_bits = get_current_traffic_limit(unit='bits')
                 if limit_bits > 0:
                     log_callback(f"Throttling ativo (obsutil): {limit_bits/8/1024/1024:.1f} MB/s")
                     try:
@@ -319,19 +426,16 @@ def upload_backup_to_cloud(local_path, filename, task_id, log_callback):
                 # CORREÇÃO: Utilizando a flag correta '-cpd' em substituição à flag inválida '-checkpoint-dir'
                 command.extend(['-cpd', checkpoint_dir])
 
-                log_callback(f"Iniciando upload com obsutil (Resumable)...")
-                process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='ignore', env=obs_env)
-                
-                output_buffer = []
-                for line in iter(process.stdout.readline, ''):
-                    if line.strip():
-                        log_callback(line.strip())
-                        output_buffer.append(line.strip())
-                
-                process.communicate()
-                if process.returncode != 0:
+                log_callback(f"Iniciando upload com obsutil (Resumable | stall timeout: {obsutil_stall_timeout}s)...")
+                returncode, output_buffer = _run_obsutil_with_stall_detection(
+                    command,
+                    env=obs_env,
+                    log_callback=log_callback,
+                    stall_timeout_seconds=obsutil_stall_timeout,
+                )
+                if returncode != 0:
                     error_details = "\n".join(output_buffer[-10:]) if output_buffer else "Sem saída capturada."
-                    raise Exception(f"Falha no upload com obsutil (Código {process.returncode}). Detalhes:\n{error_details}")
+                    raise Exception(f"Falha no upload com obsutil (Código {returncode}). Detalhes:\n{error_details}")
                 
                 log_callback("Upload com obsutil concluído com sucesso.")
             except FileNotFoundError:

@@ -3,6 +3,7 @@ import time
 import subprocess
 import shutil
 import tarfile
+import tempfile
 import zipfile
 import re
 import shlex
@@ -15,6 +16,321 @@ from app.utils import _get_pg_command, _calculate_parallelism
 from app.cpu_utils import wrap_command_with_cpu_limits
 from app.config_utils import get_config
 from .base import BackupStrategy
+
+
+def _build_native_ssh_cmd(server):
+    """Monta comando OpenSSH nativo com cifras aceleradas por hardware (AES-NI).
+    Retorna (cmd_prefix_com_alvo, env, temp_key_file) ou (None, None, None) se indisponível.
+    O chamador é responsável por remover temp_key_file em bloco finally.
+    """
+    if not shutil.which("ssh") or not server.ssh_user:
+        return None, None, None
+
+    ssh_cmd = [
+        "ssh",
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "UserKnownHostsFile=/dev/null",
+        "-o", "Compression=no",
+        "-o", "TCPKeepAlive=yes",
+        "-o", "ServerAliveInterval=30",
+        "-o", "ServerAliveCountMax=10",
+        "-o", "ConnectTimeout=20",
+        "-c", "aes128-gcm@openssh.com,chacha20-poly1305@openssh.com,aes128-ctr",
+        "-T",
+        "-p", str(server.ssh_port or 22),
+    ]
+
+    temp_key_file = None
+    native_env = None
+    ssh_key_content = server.get_ssh_key()
+    ssh_password = server.get_ssh_password()
+
+    if ssh_key_content:
+        tmp = tempfile.NamedTemporaryFile(mode='w', delete=False)
+        tmp.write(ssh_key_content.strip() + '\n')
+        tmp.close()
+        try:
+            os.chmod(tmp.name, 0o600)
+        except Exception:
+            pass
+        temp_key_file = tmp.name
+        ssh_cmd.extend(["-i", temp_key_file, "-o", "BatchMode=yes"])
+    elif ssh_password and shutil.which("sshpass"):
+        # Senha passada via variável de ambiente para não aparecer em `ps aux`
+        native_env = dict(os.environ, SSHPASS=ssh_password)
+        ssh_cmd = ["sshpass", "-e"] + ssh_cmd
+    else:
+        return None, None, None
+
+    ssh_cmd.append(f"{server.ssh_user}@{server.host}")
+    return ssh_cmd, native_env, temp_key_file
+
+
+def _sanitize_wal_filenames(filenames):
+    """Garante apenas nomes de arquivos simples (sem barras ou travessia de diretório)."""
+    return [f for f in filenames if f and '/' not in f and '\\' not in f and f not in ('.', '..')]
+
+
+def _collect_wals_via_native_ssh_tar(server, remote_wal_path, files_to_download, backup_filepath, log_callback):
+    """Transfere arquivos WAL em fluxo único OpenSSH + tar (AES-NI), evitando milhares de
+    round-trips SFTP em Python puro.
+
+    Retorna:
+      - list[str]: nomes efetivamente coletados no disco local (em ordem original) em caso de sucesso;
+      - None: se o transporte nativo não estiver disponível ou falhar antes de transferir volume relevante,
+              sinalizando ao chamador para usar fallback SFTP.
+    Lança Exception se houver quebra de stream após volume relevante (>64 MB) para evitar arquivo parcial.
+    """
+    if not shutil.which("tar"):
+        return None
+
+    ssh_cmd, native_env, temp_key_file = _build_native_ssh_cmd(server)
+    if not ssh_cmd:
+        return None
+
+    try:
+        os.makedirs(backup_filepath, exist_ok=True)
+        safe_files = _sanitize_wal_filenames(files_to_download)
+        already_local = [f for f in safe_files if os.path.exists(os.path.join(backup_filepath, f))]
+        pending_files = [f for f in safe_files if not os.path.exists(os.path.join(backup_filepath, f))]
+
+        if not pending_files:
+            return already_local
+
+        log_callback(
+            f"Transferindo {len(pending_files)} arquivo(s) WAL via OpenSSH nativo (tar stream AES-NI)..."
+        )
+        remote_cmd = f"tar -C {shlex.quote(remote_wal_path)} -cf - --ignore-failed-read --null -T -"
+
+        t_start = time.time()
+        ssh_proc = subprocess.Popen(
+            ssh_cmd + [remote_cmd],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=native_env,
+        )
+        tar_proc = subprocess.Popen(
+            ["tar", "-xf", "-", "-C", backup_filepath],
+            stdin=ssh_proc.stdout,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        # Fecha stdout no processo pai para propagação correta de SIGPIPE caso tar encerre antes
+        ssh_proc.stdout.close()
+
+        ssh_stderr_lines = []
+        tar_stderr_lines = []
+        stop_monitor = threading.Event()
+
+        def drain_stream(stream, target_list, max_lines=50):
+            try:
+                for raw in iter(stream.readline, b''):
+                    line = raw.decode('utf-8', errors='ignore').strip()
+                    if line:
+                        if len(target_list) < max_lines:
+                            target_list.append(line)
+            except Exception:
+                pass
+            finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+        def feed_filenames():
+            try:
+                payload = b'\x00'.join(f.encode('utf-8') for f in pending_files)
+                chunk_size = 65536
+                for i in range(0, len(payload), chunk_size):
+                    ssh_proc.stdin.write(payload[i:i + chunk_size])
+                ssh_proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                try:
+                    ssh_proc.stdin.close()
+                except Exception:
+                    pass
+
+        def monitor_progress():
+            total_expected = len(pending_files)
+            already_set = set(already_local)
+            while not stop_monitor.wait(30):
+                try:
+                    entries = os.listdir(backup_filepath)
+                    new_count = sum(1 for e in entries if e not in already_set)
+                    elapsed = max(time.time() - t_start, 1.0)
+                    total_bytes = 0
+                    for e in entries:
+                        if e not in already_set:
+                            try:
+                                total_bytes += os.path.getsize(os.path.join(backup_filepath, e))
+                            except OSError:
+                                pass
+                    gb = total_bytes / (1024 ** 3)
+                    mb_s = (total_bytes / (1024 ** 2)) / elapsed
+                    log_callback(
+                        f"[COLETA WAL STREAM] {new_count}/{total_expected} arquivo(s) | "
+                        f"{gb:.2f} GB | {mb_s:.1f} MB/s"
+                    )
+                except Exception:
+                    pass
+
+        t_ssh_err = threading.Thread(target=drain_stream, args=(ssh_proc.stderr, ssh_stderr_lines), daemon=True)
+        t_tar_err = threading.Thread(target=drain_stream, args=(tar_proc.stderr, tar_stderr_lines), daemon=True)
+        t_writer = threading.Thread(target=feed_filenames, daemon=True)
+        t_mon = threading.Thread(target=monitor_progress, daemon=True)
+
+        t_ssh_err.start()
+        t_tar_err.start()
+        t_writer.start()
+        t_mon.start()
+
+        tar_rc = tar_proc.wait()
+        ssh_rc = ssh_proc.wait()
+        stop_monitor.set()
+        t_writer.join(timeout=5)
+        t_ssh_err.join(timeout=5)
+        t_tar_err.join(timeout=5)
+        t_mon.join(timeout=2)
+
+        elapsed = max(time.time() - t_start, 0.01)
+
+        collected = []
+        total_bytes = 0
+        already_set = set(already_local)
+        for f in safe_files:
+            fp = os.path.join(backup_filepath, f)
+            if os.path.isfile(fp):
+                collected.append(f)
+                if f not in already_set:
+                    try:
+                        total_bytes += os.path.getsize(fp)
+                    except OSError:
+                        pass
+
+        # GNU tar retorna 0 (sucesso total) ou 1 (aviso de arquivo rotacionado/removido durante leitura)
+        if tar_rc == 0 and ssh_rc in (0, 1):
+            new_collected = len(collected) - len(already_local)
+            missing_count = len(pending_files) - new_collected
+            mb_s = (total_bytes / (1024 ** 2)) / elapsed
+            gb = total_bytes / (1024 ** 3)
+            log_callback(
+                f"Coleta WAL via OpenSSH concluída: {new_collected}/{len(pending_files)} arquivo(s) "
+                f"({gb:.2f} GB) em {elapsed:.1f}s ({mb_s:.1f} MB/s)."
+            )
+            if missing_count > 0:
+                log_callback(
+                    f"Aviso: {missing_count} arquivo(s) não estavam mais presentes na origem durante a leitura (rotacionados/removidos)."
+                )
+            return collected
+
+        err_summary = " | ".join((ssh_stderr_lines + tar_stderr_lines)[-4:]) or f"ssh_rc={ssh_rc}, tar_rc={tar_rc}"
+        if total_bytes <= 64 * 1024 * 1024:
+            # Falha inicial (ex: opção incompatível ou erro de auth): limpa eventuais parciais e volta para SFTP
+            for f in pending_files:
+                fp = os.path.join(backup_filepath, f)
+                if os.path.isfile(fp):
+                    try:
+                        os.remove(fp)
+                    except OSError:
+                        pass
+            log_callback(f"Aviso OpenSSH WAL stream ({err_summary}). Alternando para fallback SFTP...")
+            return None
+
+        raise Exception(f"Falha no stream OpenSSH de WAL após {total_bytes / (1024 ** 2):.1f} MB: {err_summary}")
+    finally:
+        if temp_key_file and os.path.exists(temp_key_file):
+            try:
+                os.remove(temp_key_file)
+            except Exception:
+                pass
+
+
+def _remove_wals_via_native_ssh_batch(server, remote_wal_path, filenames, log_callback):
+    """Remove lista exata de arquivos WAL na origem em lote via OpenSSH + xargs -0 rm -f.
+    Retorna True em caso de sucesso ou False para acionar fallback SFTP.
+    """
+    safe_files = _sanitize_wal_filenames(filenames)
+    if not safe_files:
+        return True
+
+    ssh_cmd, native_env, temp_key_file = _build_native_ssh_cmd(server)
+    if not ssh_cmd:
+        return False
+
+    try:
+        remote_cmd = f"cd {shlex.quote(remote_wal_path)} && xargs -0 -r rm -f --"
+        t_start = time.time()
+        proc = subprocess.Popen(
+            ssh_cmd + [remote_cmd],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env=native_env,
+        )
+
+        stderr_lines = []
+
+        def drain_err():
+            try:
+                for raw in iter(proc.stderr.readline, b''):
+                    line = raw.decode('utf-8', errors='ignore').strip()
+                    if line and len(stderr_lines) < 30:
+                        stderr_lines.append(line)
+            except Exception:
+                pass
+            finally:
+                try:
+                    proc.stderr.close()
+                except Exception:
+                    pass
+
+        def feed_names():
+            try:
+                payload = b'\x00'.join(f.encode('utf-8') for f in safe_files)
+                chunk_size = 65536
+                for i in range(0, len(payload), chunk_size):
+                    proc.stdin.write(payload[i:i + chunk_size])
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                try:
+                    proc.stdin.close()
+                except Exception:
+                    pass
+
+        t_err = threading.Thread(target=drain_err, daemon=True)
+        t_in = threading.Thread(target=feed_names, daemon=True)
+        t_err.start()
+        t_in.start()
+
+        rc = proc.wait(timeout=300)
+        t_in.join(timeout=5)
+        t_err.join(timeout=5)
+
+        if rc == 0:
+            dur = time.time() - t_start
+            log_callback(
+                f"Limpeza em lote concluída via OpenSSH: {len(safe_files)} arquivo(s) removido(s) da origem em {dur:.2f}s."
+            )
+            return True
+
+        err_msg = " | ".join(stderr_lines[-3:]) or f"rc={rc}"
+        log_callback(f"Aviso na limpeza em lote via OpenSSH ({err_msg}). Alternando para fallback SFTP...")
+        return False
+    except Exception as e:
+        log_callback(f"Aviso na limpeza em lote via OpenSSH ({e}). Alternando para fallback SFTP...")
+        return False
+    finally:
+        if temp_key_file and os.path.exists(temp_key_file):
+            try:
+                os.remove(temp_key_file)
+            except Exception:
+                pass
+
 
 class PostgresBackupStrategy(BackupStrategy):
     def perform_backup(self, server, db_name, backup_filepath, log_callback, **kwargs):
@@ -353,6 +669,8 @@ class PostgresBackupStrategy(BackupStrategy):
                         log_callback(f"Retomando coleta a partir do último WAL coletado: {last_wal_collected}")
                     else:
                         log_callback("Primeira coleta de WAL para este servidor (nenhum registro anterior).")
+                    # Fecha a transação de leitura imediatamente antes da transferência SSH longa
+                    db.session.commit()
 
                 files = sftp.listdir(remote_wal_path)
                 if not files:
@@ -406,38 +724,74 @@ class PostgresBackupStrategy(BackupStrategy):
 
                     # Coleta os WALs novos + arquivos de histórico de timeline
                     files_to_download = wal_to_collect + history_files
-                    for f in files_to_download:
-                        remote_file = f"{remote_wal_path}/{f}"
+                    collected_via_native = None
+                    if len(files_to_download) >= 5:
+                        # Fecha a sessão SFTP ociosa antes de abrir o stream OpenSSH nativo
                         try:
-                            file_stat = sftp.stat(remote_file)
-                            if not stat_module.S_ISREG(file_stat.st_mode):
-                                continue
+                            sftp.close()
                         except Exception:
-                            continue
+                            pass
+                        sftp = None
+                        collected_via_native = _collect_wals_via_native_ssh_tar(
+                            server,
+                            remote_wal_path,
+                            files_to_download,
+                            backup_filepath,
+                            log_callback,
+                        )
 
-                        local_file = os.path.join(backup_filepath, f)
-                        if os.path.exists(local_file):
-                            log_callback(f"Pulado (já existe): {f}")
-                            continue
-                        try:
-                            sftp.get(remote_file, local_file)
-                            self.collected_wal_files.append(f)
-                            log_callback(f"Coletado: {f}")
-                        except Exception as get_err:
-                            log_callback(f"Aviso ao coletar {f}: {get_err} (arquivo pode ter sido rotacionado/removido na origem)")
+                    if collected_via_native is not None:
+                        self.collected_wal_files = collected_via_native
+                    else:
+                        # Fallback SFTP (ou lote pequeno < 5 arquivos)
+                        if sftp is None:
+                            sftp = ssh.open_sftp()
+                        verbose_per_file = len(files_to_download) <= 50
+                        for idx, f in enumerate(files_to_download, start=1):
+                            remote_file = f"{remote_wal_path}/{f}"
+                            try:
+                                file_stat = sftp.stat(remote_file)
+                                if not stat_module.S_ISREG(file_stat.st_mode):
+                                    continue
+                            except Exception:
+                                continue
 
-                    # Registra LSN inicial e final no backup para rastreabilidade
-                    if new_backup and self.collected_wal_files:
-                        new_backup.first_lsn = self.collected_wal_files[0]
-                        new_backup.last_lsn = self.collected_wal_files[-1]
+                            local_file = os.path.join(backup_filepath, f)
+                            if os.path.exists(local_file):
+                                if verbose_per_file:
+                                    log_callback(f"Pulado (já existe): {f}")
+                                continue
+                            try:
+                                sftp.get(remote_file, local_file)
+                                self.collected_wal_files.append(f)
+                                if verbose_per_file:
+                                    log_callback(f"Coletado: {f}")
+                                elif idx % 200 == 0 or idx == len(files_to_download):
+                                    log_callback(f"[COLETA WAL SFTP] Progresso: {len(self.collected_wal_files)}/{len(files_to_download)} (último: {f})")
+                            except Exception as get_err:
+                                log_callback(f"Aviso ao coletar {f}: {get_err} (arquivo pode ter sido rotacionado/removido na origem)")
+
+                    # Registra LSN inicial e final no backup para rastreabilidade (prioriza nomes WAL 24-hex)
+                    wal_only_collected = [
+                        f for f in self.collected_wal_files
+                        if len(f) == 24 and all(c in '0123456789abcdefABCDEF' for c in f)
+                    ]
+                    lsn_source = wal_only_collected or self.collected_wal_files
+                    if new_backup and lsn_source:
+                        new_backup.first_lsn = lsn_source[0]
+                        new_backup.last_lsn = lsn_source[-1]
                         db.session.commit()
-                        log_callback(f"Cadeia WAL registrada: {self.collected_wal_files[0]} → {self.collected_wal_files[-1]} ({len(self.collected_wal_files)} arquivo(s))")
+                        log_callback(f"Cadeia WAL registrada: {lsn_source[0]} → {lsn_source[-1]} ({len(self.collected_wal_files)} arquivo(s))")
                     elif new_backup and wal_to_collect:
                         new_backup.first_lsn = wal_to_collect[0]
                         new_backup.last_lsn = wal_to_collect[-1]
                         db.session.commit()
 
-                sftp.close()
+                if sftp is not None:
+                    try:
+                        sftp.close()
+                    except Exception:
+                        pass
                 ssh.close()
                 return  # Retorna para não executar o processamento de Popen
             except Exception as e:
@@ -661,6 +1015,12 @@ class PostgresBackupStrategy(BackupStrategy):
         if hasattr(self, 'collected_wal_files') and self.collected_wal_files:
             log_callback("\n--- LIMPEZA PÓS-BACKUP (WAL) ---")
             log_callback(f"Removendo {len(self.collected_wal_files)} arquivo(s) de WAL da origem ({self.remote_wal_path})...")
+
+            # Caminho rápido: remoção em lote via OpenSSH + xargs -0 rm -f (evita milhares de round-trips SFTP)
+            if len(self.collected_wal_files) >= 5:
+                if _remove_wals_via_native_ssh_batch(server, self.remote_wal_path, self.collected_wal_files, log_callback):
+                    return
+
             try:
                 import paramiko
                 ssh = paramiko.SSHClient()
@@ -676,14 +1036,20 @@ class PostgresBackupStrategy(BackupStrategy):
                             break
                         except: continue
                 
-                ssh.connect(server.host, port=server.ssh_port, username=server.ssh_user, password=server.get_ssh_password(), pkey=pkey)
+                ssh.connect(server.host, port=server.ssh_port, username=server.ssh_user, password=server.get_ssh_password(), pkey=pkey, timeout=20)
                 sftp = ssh.open_sftp()
                 
-                for f in self.collected_wal_files:
+                verbose_per_file = len(self.collected_wal_files) <= 50
+                removed_count = 0
+                for idx, f in enumerate(self.collected_wal_files, start=1):
                     remote_file = f"{self.remote_wal_path}/{f}"
                     try:
                         sftp.remove(remote_file)
-                        log_callback(f"Removido da origem: {f}")
+                        removed_count += 1
+                        if verbose_per_file:
+                            log_callback(f"Removido da origem: {f}")
+                        elif idx % 500 == 0 or idx == len(self.collected_wal_files):
+                            log_callback(f"[LIMPEZA WAL SFTP] Removidos {removed_count}/{len(self.collected_wal_files)} arquivo(s)...")
                     except Exception as re_err:
                         log_callback(f"Aviso: Não foi possível remover o arquivo WAL {f} da origem: {re_err}")
                 

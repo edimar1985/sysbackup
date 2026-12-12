@@ -36,7 +36,7 @@ def _collect_container_runtime_metrics():
     try:
         import psutil
         memory = psutil.virtual_memory()
-        cpu_percent = psutil.cpu_percent(interval=None)
+        cpu_percent = psutil.cpu_percent(interval=0.2)
         net_io = psutil.net_io_counters()
         runtime['host'] = {
             'status': 'online',

@@ -25,4 +25,5 @@ croniter
 pymongo
 zstandard
 reportlab>=4.0.0
+psutil
 

@@ -221,6 +221,11 @@ def check_and_run_schedules(app):
                             f"SCHEDULER: Usando bancos configurados manualmente para '{schedule.name}': {dbs_to_backup}"
                         )
 
+                    # Filtra schemas virtuais somente-leitura do MySQL/MariaDB (evita erro 3167 no mysqldump)
+                    if getattr(schedule.server, 'db_type', None) in ('mysql', 'mariadb') and dbs_to_backup:
+                        virtual_mysql_schemas = {'information_schema', 'performance_schema'}
+                        dbs_to_backup = [d for d in dbs_to_backup if d.lower() not in virtual_mysql_schemas]
+
                     
                     # Nova Estrutura: YYYYMMDD/NomeAgendamento/
                     date_str = now.strftime('%Y%m%d')

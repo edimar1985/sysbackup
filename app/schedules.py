@@ -357,6 +357,11 @@ def run_schedule(schedule_id):
         else:
             dbs_to_backup = [db.strip() for db in schedule.database_names.split(',') if db.strip()]
 
+        # Filtra schemas virtuais somente-leitura do MySQL/MariaDB (evita erro 3167 no mysqldump)
+        if getattr(schedule.server, 'db_type', None) in ('mysql', 'mariadb') and dbs_to_backup:
+            virtual_mysql_schemas = {'information_schema', 'performance_schema'}
+            dbs_to_backup = [d for d in dbs_to_backup if d.lower() not in virtual_mysql_schemas]
+
         if not dbs_to_backup:
             return jsonify({'status': 'error', 'message': 'Nenhum banco de dados encontrado para o agendamento.'}), 400
 

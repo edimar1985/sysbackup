@@ -2,6 +2,9 @@ import os
 from celery import Celery
 from app import create_app
 
+# Filas consumidas pelos workers do pool balanceado (usadas também no drain/resume do painel Admin)
+WORKER_QUEUES = ('queue_logical', 'queue_physical', 'queue_maintenance')
+
 def make_celery(app):
     celery = Celery(
         app.import_name,

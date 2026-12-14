@@ -1,7 +1,13 @@
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
-from app.admin import get_celery_pool_status, sync_celery_worker_pool
+from app.admin import (
+    drain_celery_worker,
+    get_celery_pool_status,
+    get_celery_workers_overview,
+    resume_celery_worker,
+    sync_celery_worker_pool,
+)
 
 
 class TestAdminCeleryPoolSync(unittest.TestCase):
@@ -24,6 +30,27 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
         self.assertEqual(res['target'], 31)
         self.assertEqual(res['delta'], 15)
         fake_celery.control.pool_grow.assert_called_once_with(n=15, destination=['celery@worker1'])
+
+    def test_sync_distributes_growth_across_two_balanced_workers(self):
+        fake_celery = MagicMock()
+        fake_celery.control.inspect.return_value.stats.return_value = {
+            'worker1@host1': {'pool': {'max-concurrency': 20, 'processes': list(range(10))}},
+            'worker2@host2': {'pool': {'max-concurrency': 20, 'processes': list(range(10))}},
+        }
+
+        with patch('app.celery_app.celery', fake_celery):
+            res = sync_celery_worker_pool(desired_total=31, max_cap=64)
+
+        self.assertTrue(res['grown'])
+        self.assertEqual(res['before'], 20)
+        self.assertEqual(res['delta'], 11)
+        self.assertEqual(
+            fake_celery.control.pool_grow.call_args_list,
+            [
+                call(n=6, destination=['worker1@host1']),
+                call(n=5, destination=['worker2@host2']),
+            ],
+        )
 
     def test_sync_noop_when_pool_already_sufficient(self):
         fake_celery = MagicMock()
@@ -55,6 +82,64 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
         self.assertFalse(res['grown'])
         self.assertEqual(res['target'], 64)
         self.assertEqual(res['reason'], 'worker_unavailable')
+
+    def test_workers_overview_and_zero_downtime_drain_resume(self):
+        fake_celery = MagicMock()
+        insp = fake_celery.control.inspect.return_value
+        insp.stats.return_value = {
+            'worker1@h1': {'pool': {'max-concurrency': 20, 'processes': [1, 2, 3, 4]}},
+            'worker2@h2': {'pool': {'max-concurrency': 20, 'processes': [5, 6, 7, 8]}},
+        }
+        insp.active.return_value = {
+            'worker1@h1': [
+                {'id': 'abcdef12-0000', 'name': 'app.tasks.perform_backup', 'args': ['id', 'srv', 'expanded_data']}
+            ],
+            'worker2@h2': [],
+        }
+        insp.active_queues.return_value = {
+            'worker1@h1': [{'name': 'queue_logical'}, {'name': 'queue_physical'}, {'name': 'queue_maintenance'}],
+            'worker2@h2': [{'name': 'queue_logical'}, {'name': 'queue_physical'}, {'name': 'queue_maintenance'}],
+        }
+
+        with patch('app.celery_app.celery', fake_celery):
+            ov = get_celery_workers_overview()
+            self.assertTrue(ov['available'])
+            self.assertEqual(ov['worker_count'], 2)
+            self.assertEqual(ov['active_worker_count'], 2)
+            self.assertEqual(ov['total_processes'], 8)
+            self.assertEqual(ov['workers'][0]['active_tasks'][0]['label'], 'perform_backup:expanded_data')
+
+            # Drenar worker1 com worker2 ativo deve funcionar sem exigir force
+            drain_res = drain_celery_worker('worker1@h1')
+            self.assertTrue(drain_res['ok'])
+            self.assertEqual(len(drain_res['cancelled_queues']), 3)
+            self.assertEqual(fake_celery.control.cancel_consumer.call_count, 3)
+
+            # Reativar worker1 deve restaurar todas as 3 filas
+            resume_res = resume_celery_worker('worker1@h1')
+            self.assertTrue(resume_res['ok'])
+            self.assertEqual(fake_celery.control.add_consumer.call_count, 3)
+
+    def test_drain_last_active_worker_requires_force(self):
+        fake_celery = MagicMock()
+        insp = fake_celery.control.inspect.return_value
+        insp.stats.return_value = {
+            'worker1@h1': {'pool': {'max-concurrency': 20, 'processes': [1, 2, 3, 4]}},
+        }
+        insp.active.return_value = {'worker1@h1': []}
+        insp.active_queues.return_value = {
+            'worker1@h1': [{'name': 'queue_logical'}],
+        }
+
+        with patch('app.celery_app.celery', fake_celery):
+            res_blocked = drain_celery_worker('worker1@h1', force=False)
+            self.assertFalse(res_blocked['ok'])
+            self.assertTrue(res_blocked.get('requires_force'))
+            fake_celery.control.cancel_consumer.assert_not_called()
+
+            res_forced = drain_celery_worker('worker1@h1', force=True)
+            self.assertTrue(res_forced['ok'])
+            fake_celery.control.cancel_consumer.assert_called_once_with('queue_logical', destination=['worker1@h1'])
 
 
 if __name__ == '__main__':

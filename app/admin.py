@@ -15,6 +15,167 @@ def _safe_int(value, default):
         return default
 
 
+def _extract_task_label(task_dict):
+    """Extrai um rótulo curto legível (ex: nome do banco) dos argumentos de uma task Celery."""
+    name = (task_dict or {}).get('name') or 'task'
+    short_name = name.split('.')[-1]
+    args = (task_dict or {}).get('args')
+    if isinstance(args, (list, tuple)) and len(args) >= 3 and isinstance(args[2], str):
+        return f"{short_name}:{args[2]}"
+    return short_name
+
+
+def get_celery_workers_overview(timeout=2.0):
+    """Retorna visão detalhada de todos os workers Celery ativos para balanceamento e drenagem."""
+    try:
+        from app.celery_app import celery
+        insp = celery.control.inspect(timeout=timeout)
+        stats_map = insp.stats() or {}
+        if not stats_map:
+            return {
+                'available': False,
+                'worker_count': 0,
+                'active_worker_count': 0,
+                'draining_worker_count': 0,
+                'total_processes': 0,
+                'total_active_tasks': 0,
+                'workers': [],
+            }
+
+        active_map = insp.active() or {}
+        queues_map = insp.active_queues() or {}
+
+        workers = []
+        total_processes = 0
+        total_active_tasks = 0
+        active_worker_count = 0
+        draining_worker_count = 0
+
+        for worker_name in sorted(stats_map.keys()):
+            wstats = stats_map.get(worker_name) or {}
+            pool = wstats.get('pool') or {}
+            procs = pool.get('processes') or []
+            max_conc = pool.get('max-concurrency') or 0
+            live_procs = len(procs) if procs else max_conc
+            total_processes += live_procs
+
+            raw_queues = queues_map.get(worker_name) or []
+            queue_names = sorted({q.get('name') for q in raw_queues if isinstance(q, dict) and q.get('name')})
+
+            raw_active = active_map.get(worker_name) or []
+            active_tasks = [
+                {
+                    'id': (t.get('id') or '')[:8],
+                    'name': t.get('name') or '',
+                    'label': _extract_task_label(t),
+                }
+                for t in raw_active if isinstance(t, dict)
+            ]
+            active_count = len(active_tasks)
+            total_active_tasks += active_count
+
+            draining = len(queue_names) == 0
+            if draining:
+                draining_worker_count += 1
+            else:
+                active_worker_count += 1
+
+            workers.append({
+                'name': worker_name,
+                'processes': live_procs,
+                'boot_max_concurrency': max_conc,
+                'autoscaler': wstats.get('autoscaler'),
+                'queues': queue_names,
+                'active_count': active_count,
+                'active_tasks': active_tasks,
+                'draining': draining,
+                'ready_for_restart': draining and active_count == 0,
+            })
+
+        return {
+            'available': True,
+            'worker_count': len(workers),
+            'active_worker_count': active_worker_count,
+            'draining_worker_count': draining_worker_count,
+            'total_processes': total_processes,
+            'total_active_tasks': total_active_tasks,
+            'workers': workers,
+        }
+    except Exception:
+        return {
+            'available': False,
+            'worker_count': 0,
+            'active_worker_count': 0,
+            'draining_worker_count': 0,
+            'total_processes': 0,
+            'total_active_tasks': 0,
+            'workers': [],
+        }
+
+
+def drain_celery_worker(worker_name, queues=None, force=False, timeout=2.0):
+    """Coloca um worker Celery em modo drenagem (para de consumir novas filas e finaliza
+    apenas as tarefas já em andamento, enquanto os demais workers assumem o load balance)."""
+    if not worker_name:
+        return {'ok': False, 'message': 'Nome do worker não informado.'}
+
+    overview = get_celery_workers_overview(timeout=timeout)
+    if not overview['available']:
+        return {'ok': False, 'message': 'Nenhum worker Celery respondeu à inspeção.'}
+
+    target = next((w for w in overview['workers'] if w['name'] == worker_name), None)
+    if not target:
+        return {'ok': False, 'message': f"Worker '{worker_name}' não encontrado ou offline."}
+
+    if not force and not target['draining'] and overview['active_worker_count'] <= 1:
+        return {
+            'ok': False,
+            'requires_force': True,
+            'message': (
+                f"'{worker_name}' é o único worker ativo consumindo filas no momento. "
+                "Confirme para drenar mesmo sem worker secundário ativo."
+            ),
+        }
+
+    from app.celery_app import celery, WORKER_QUEUES
+    queues_to_cancel = list(queues) if queues else (target['queues'] or list(WORKER_QUEUES))
+    try:
+        for q in queues_to_cancel:
+            celery.control.cancel_consumer(q, destination=[worker_name])
+        return {
+            'ok': True,
+            'worker': worker_name,
+            'cancelled_queues': queues_to_cancel,
+            'active_count': target['active_count'],
+            'message': (
+                f"Worker '{worker_name}' colocado em drenagem. "
+                f"Não receberá novas tarefas ({target['active_count']} tarefa(s) em andamento finalizarão normalmente)."
+            ),
+        }
+    except Exception as e:
+        return {'ok': False, 'message': f"Erro ao drenar worker '{worker_name}': {e}"}
+
+
+def resume_celery_worker(worker_name, queues=None):
+    """Reativa o consumo das filas em um worker drenado para que volte ao balanceamento de carga."""
+    if not worker_name:
+        return {'ok': False, 'message': 'Nome do worker não informado.'}
+
+    from app.celery_app import celery, WORKER_QUEUES
+    queues_to_add = list(queues) if queues else list(WORKER_QUEUES)
+    try:
+        for q in queues_to_add:
+            celery.control.add_consumer(q, destination=[worker_name])
+        return {
+            'ok': True,
+            'worker': worker_name,
+            'added_queues': queues_to_add,
+            'message': f"Worker '{worker_name}' reativado no balanceamento ({', '.join(queues_to_add)}).",
+        }
+    except Exception as e:
+        return {'ok': False, 'message': f"Erro ao reativar worker '{worker_name}': {e}"}
+
+
 def get_celery_pool_status(timeout=1.5):
     """Consulta os workers Celery ativos e retorna contagem real de processos no pool."""
     try:
@@ -22,8 +183,9 @@ def get_celery_pool_status(timeout=1.5):
         stats = celery.control.inspect(timeout=timeout).stats() or {}
         workers = []
         total_processes = 0
-        for worker_name, wstats in stats.items():
-            pool = (wstats or {}).get('pool') or {}
+        for worker_name in sorted(stats.keys()):
+            wstats = stats.get(worker_name) or {}
+            pool = wstats.get('pool') or {}
             procs = pool.get('processes') or []
             max_conc = pool.get('max-concurrency') or 0
             live_procs = len(procs) if procs else max_conc
@@ -44,7 +206,7 @@ def get_celery_pool_status(timeout=1.5):
 
 def sync_celery_worker_pool(desired_total, max_cap=64, timeout=2.0):
     """Expande automaticamente o pool do(s) worker(s) Celery via pool_grow quando os limites
-    configurados na tela superam a quantidade atual de processos do worker."""
+    configurados na tela superam a quantidade atual de processos do cluster de workers."""
     target = max(1, min(int(desired_total), int(max_cap)))
     status = get_celery_pool_status(timeout=timeout)
     if not status['available']:
@@ -55,13 +217,25 @@ def sync_celery_worker_pool(desired_total, max_cap=64, timeout=2.0):
         return {'grown': False, 'reason': 'already_sufficient', 'target': target, 'before': current_total}
 
     delta = target - current_total
-    primary_worker = status['workers'][0]['name']
+    workers = status['workers']
     try:
         from app.celery_app import celery
-        celery.control.pool_grow(n=delta, destination=[primary_worker])
+        if len(workers) == 1:
+            primary_worker = workers[0]['name']
+            celery.control.pool_grow(n=delta, destination=[primary_worker])
+            grown_workers = [primary_worker]
+        else:
+            # Distribui o crescimento igualmente entre os workers do pool balanceado
+            base_inc, remainder = divmod(delta, len(workers))
+            grown_workers = []
+            for idx, w in enumerate(workers):
+                inc = base_inc + (1 if idx < remainder else 0)
+                if inc > 0:
+                    celery.control.pool_grow(n=inc, destination=[w['name']])
+                    grown_workers.append(w['name'])
         return {
             'grown': True,
-            'worker': primary_worker,
+            'worker': ', '.join(grown_workers),
             'delta': delta,
             'before': current_total,
             'target': target,
@@ -222,11 +396,16 @@ def admin_panel():
         + _safe_int(configs.get('max_wal_concurrency') or 5, 5)
         + _safe_int(configs.get('max_restore_concurrency') or 3, 3)
     )
-    celery_pool_status = get_celery_pool_status(timeout=1.5)
-    celery_pool_status['configured_sum'] = max(
-        configured_pool_sum,
-        _safe_int(configs.get('max_concurrency') or 5, 5)
-    )
+    celery_workers_overview = get_celery_workers_overview(timeout=1.5)
+    celery_pool_status = {
+        'available': celery_workers_overview['available'],
+        'total_processes': celery_workers_overview['total_processes'],
+        'workers': celery_workers_overview['workers'],
+        'configured_sum': max(
+            configured_pool_sum,
+            _safe_int(configs.get('max_concurrency') or 5, 5)
+        ),
+    }
 
     return render_template('admin.html', 
                            users=users, 
@@ -234,6 +413,7 @@ def admin_panel():
                            all_servers=all_servers, 
                            all_schedules=all_schedules,
                            celery_pool_status=celery_pool_status,
+                           celery_workers_overview=celery_workers_overview,
                            **configs)
 
 @admin_bp.route('/user', methods=['POST'])
@@ -440,3 +620,61 @@ def list_cloud_folders_api():
         return jsonify({'folders': folders})
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500
+
+
+@admin_bp.route('/api/workers', methods=['GET'])
+@admin_required
+def list_celery_workers_api():
+    """Retorna status ao vivo dos workers Celery (pool, filas, tarefas ativas e drenagem)."""
+    overview = get_celery_workers_overview(timeout=2.0)
+    return jsonify(overview)
+
+
+@admin_bp.route('/api/workers/drain', methods=['POST'])
+@admin_required
+def drain_celery_worker_api():
+    """Coloca um worker em modo drenagem (sem novas tarefas) para manutenção zero-downtime."""
+    payload = request.get_json(silent=True) or request.form
+    worker_name = (payload.get('worker_name') or '').strip()
+    force = str(payload.get('force', '')).lower() in ('1', 'true', 'yes', 'on')
+
+    res = drain_celery_worker(worker_name, force=force)
+    if res.get('ok'):
+        try:
+            db.session.add(AuditLog(
+                user_id=current_user.id,
+                action='drain_celery_worker',
+                target_type='System',
+                details={'worker': worker_name, 'cancelled_queues': res.get('cancelled_queues', [])}
+            ))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        return jsonify(res)
+
+    status_code = 409 if res.get('requires_force') else 400
+    return jsonify(res), status_code
+
+
+@admin_bp.route('/api/workers/resume', methods=['POST'])
+@admin_required
+def resume_celery_worker_api():
+    """Reativa o consumo de filas em um worker para retornar ao balanceamento de carga."""
+    payload = request.get_json(silent=True) or request.form
+    worker_name = (payload.get('worker_name') or '').strip()
+
+    res = resume_celery_worker(worker_name)
+    if res.get('ok'):
+        try:
+            db.session.add(AuditLog(
+                user_id=current_user.id,
+                action='resume_celery_worker',
+                target_type='System',
+                details={'worker': worker_name, 'added_queues': res.get('added_queues', [])}
+            ))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        return jsonify(res)
+
+    return jsonify(res), 400

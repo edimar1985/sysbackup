@@ -168,6 +168,207 @@
             </div>
         </div>
 
+        <!-- Balanceamento de Carga & Drenagem de Workers (Zero-Downtime) -->
+        <div class="mt-8 bg-slate-800/60 p-6 rounded-xl border border-slate-700/50">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h2 class="text-xl font-semibold text-slate-200 flex items-center gap-2.5">
+                    <div class="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                        <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01">
+                            </path>
+                        </svg>
+                    </div>
+                    Balanceamento &amp; Drenagem de Workers Celery
+                </h2>
+                <div class="flex items-center gap-2">
+                    <span id="workers-summary-badge" class="text-xs font-mono px-3 py-1 rounded-full bg-slate-900/70 border border-slate-700 text-slate-300">
+                        {% if celery_workers_overview is defined and celery_workers_overview.available %}
+                            {{ celery_workers_overview.active_worker_count }} ativo(s) | {{ celery_workers_overview.draining_worker_count }} drenando | {{ celery_workers_overview.total_processes }} proc. | {{ celery_workers_overview.total_active_tasks }} tarefa(s)
+                        {% else %}
+                            Inspecionando workers...
+                        {% endif %}
+                    </span>
+                    <button type="button" onclick="refreshCeleryWorkers()"
+                        class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 border border-slate-600 transition">
+                        Atualizar Status
+                    </button>
+                </div>
+            </div>
+
+            <p class="text-xs text-slate-400 mb-4">
+                Com <code class="text-teal-300">worker</code> + <code class="text-teal-300">worker_secondary</code> ativos, o Redis distribui os backups automaticamente entre os dois containers.
+                Para manutenção sem derrubar backups em andamento: clique em <strong class="text-amber-300">Drenar</strong> no worker alvo (o secundário assume todas as novas rotinas), aguarde zerar as tarefas ativas e recrie apenas aquele container.
+            </p>
+
+            <div id="workers-feedback" class="hidden mb-3 px-4 py-2.5 rounded-lg text-xs border"></div>
+
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-700 text-sm">
+                    <thead class="bg-slate-900/50 text-xs uppercase text-slate-400">
+                        <tr>
+                            <th class="px-4 py-2.5 text-left">Worker</th>
+                            <th class="px-4 py-2.5 text-left">Status</th>
+                            <th class="px-4 py-2.5 text-left">Processos</th>
+                            <th class="px-4 py-2.5 text-left">Filas Consumidas</th>
+                            <th class="px-4 py-2.5 text-left">Tarefas Ativas</th>
+                            <th class="px-4 py-2.5 text-right">Ação</th>
+                        </tr>
+                    </thead>
+                    <tbody id="celery-workers-tbody" class="divide-y divide-slate-700/60 text-slate-200">
+                        {% if celery_workers_overview is defined and celery_workers_overview.workers %}
+                            {% for w in celery_workers_overview.workers %}
+                            <tr class="hover:bg-slate-700/30">
+                                <td class="px-4 py-3 font-mono text-xs text-teal-300">{{ w.name }}</td>
+                                <td class="px-4 py-3">
+                                    {% if w.ready_for_restart %}
+                                        <span class="px-2 py-0.5 text-xs rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40">Pronto p/ Reboot (0 tarefas)</span>
+                                    {% elif w.draining %}
+                                        <span class="px-2 py-0.5 text-xs rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">Drenando ({{ w.active_count }} rodando)</span>
+                                    {% else %}
+                                        <span class="px-2 py-0.5 text-xs rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Ativo no Load Balance</span>
+                                    {% endif %}
+                                </td>
+                                <td class="px-4 py-3 font-mono text-xs">{{ w.processes }}</td>
+                                <td class="px-4 py-3 font-mono text-xs text-slate-300">
+                                    {% if w.queues %}{{ w.queues | join(', ') }}{% else %}<span class="text-slate-500">Nenhuma (drenado)</span>{% endif %}
+                                </td>
+                                <td class="px-4 py-3 text-xs">
+                                    {% if w.active_count > 0 %}
+                                        <span class="font-mono text-amber-300">{{ w.active_count }}</span>
+                                        <span class="text-slate-400 ml-1">
+                                            ({{ w.active_tasks[:3] | map(attribute='label') | join(', ') }}{% if w.active_count > 3 %}, +{{ w.active_count - 3 }}{% endif %})
+                                        </span>
+                                    {% else %}
+                                        <span class="text-slate-500">0</span>
+                                    {% endif %}
+                                </td>
+                                <td class="px-4 py-3 text-right">
+                                    {% if w.draining %}
+                                        <button type="button" onclick="resumeCeleryWorker('{{ w.name }}')"
+                                            class="px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white transition">
+                                            Reativar
+                                        </button>
+                                    {% else %}
+                                        <button type="button" onclick="drainCeleryWorker('{{ w.name }}')"
+                                            class="px-3 py-1 text-xs font-medium rounded-md bg-amber-600 hover:bg-amber-500 text-white transition">
+                                            Drenar
+                                        </button>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="6" class="px-4 py-4 text-center text-xs text-slate-400">
+                                    Nenhum worker Celery respondeu à inspeção no momento.
+                                </td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <script>
+            function _showWorkersFeedback(msg, isError) {
+                const box = document.getElementById('workers-feedback');
+                if (!box) return;
+                box.textContent = msg;
+                box.className = 'mb-3 px-4 py-2.5 rounded-lg text-xs border ' + (
+                    isError
+                        ? 'bg-red-900/30 border-red-500/40 text-red-200'
+                        : 'bg-emerald-900/30 border-emerald-500/40 text-emerald-200'
+                );
+            }
+
+            function _escapeHtml(str) {
+                return String(str || '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+            }
+
+            async function refreshCeleryWorkers() {
+                try {
+                    const resp = await fetch('/admin/api/workers');
+                    const data = await resp.json();
+                    const badge = document.getElementById('workers-summary-badge');
+                    const tbody = document.getElementById('celery-workers-tbody');
+                    if (!data.available || !data.workers || !data.workers.length) {
+                        if (badge) badge.textContent = 'Workers indisponíveis';
+                        if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-4 text-center text-xs text-slate-400">Nenhum worker Celery respondeu à inspeção.</td></tr>';
+                        return;
+                    }
+                    if (badge) {
+                        badge.textContent = `${data.active_worker_count} ativo(s) | ${data.draining_worker_count} drenando | ${data.total_processes} proc. | ${data.total_active_tasks} tarefa(s)`;
+                    }
+                    tbody.innerHTML = data.workers.map(w => {
+                        const statusHtml = w.ready_for_restart
+                            ? '<span class="px-2 py-0.5 text-xs rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40">Pronto p/ Reboot (0 tarefas)</span>'
+                            : (w.draining
+                                ? `<span class="px-2 py-0.5 text-xs rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">Drenando (${w.active_count} rodando)</span>`
+                                : '<span class="px-2 py-0.5 text-xs rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Ativo no Load Balance</span>');
+                        const queuesHtml = (w.queues && w.queues.length)
+                            ? _escapeHtml(w.queues.join(', '))
+                            : '<span class="text-slate-500">Nenhuma (drenado)</span>';
+                        const labels = (w.active_tasks || []).slice(0, 3).map(t => t.label).join(', ');
+                        const extra = w.active_count > 3 ? `, +${w.active_count - 3}` : '';
+                        const tasksHtml = w.active_count > 0
+                            ? `<span class="font-mono text-amber-300">${w.active_count}</span><span class="text-slate-400 ml-1">(${_escapeHtml(labels)}${extra})</span>`
+                            : '<span class="text-slate-500">0</span>';
+                        const safeName = _escapeHtml(w.name);
+                        const btnHtml = w.draining
+                            ? `<button type="button" onclick="resumeCeleryWorker('${safeName}')" class="px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white transition">Reativar</button>`
+                            : `<button type="button" onclick="drainCeleryWorker('${safeName}')" class="px-3 py-1 text-xs font-medium rounded-md bg-amber-600 hover:bg-amber-500 text-white transition">Drenar</button>`;
+                        return `<tr class="hover:bg-slate-700/30">
+                            <td class="px-4 py-3 font-mono text-xs text-teal-300">${safeName}</td>
+                            <td class="px-4 py-3">${statusHtml}</td>
+                            <td class="px-4 py-3 font-mono text-xs">${w.processes}</td>
+                            <td class="px-4 py-3 font-mono text-xs text-slate-300">${queuesHtml}</td>
+                            <td class="px-4 py-3 text-xs">${tasksHtml}</td>
+                            <td class="px-4 py-3 text-right">${btnHtml}</td>
+                        </tr>`;
+                    }).join('');
+                } catch (err) {
+                    _showWorkersFeedback('Erro ao consultar status dos workers: ' + err, true);
+                }
+            }
+
+            async function drainCeleryWorker(workerName, force = false) {
+                try {
+                    const resp = await fetch('/admin/api/workers/drain', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({worker_name: workerName, force: force})
+                    });
+                    const data = await resp.json();
+                    if (resp.status === 409 && data.requires_force) {
+                        if (confirm(data.message)) {
+                            return drainCeleryWorker(workerName, true);
+                        }
+                        return;
+                    }
+                    _showWorkersFeedback(data.message || 'Operação concluída.', !data.ok);
+                    await refreshCeleryWorkers();
+                } catch (err) {
+                    _showWorkersFeedback('Erro ao drenar worker: ' + err, true);
+                }
+            }
+
+            async function resumeCeleryWorker(workerName) {
+                try {
+                    const resp = await fetch('/admin/api/workers/resume', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({worker_name: workerName})
+                    });
+                    const data = await resp.json();
+                    _showWorkersFeedback(data.message || 'Worker reativado.', !data.ok);
+                    await refreshCeleryWorkers();
+                } catch (err) {
+                    _showWorkersFeedback('Erro ao reativar worker: ' + err, true);
+                }
+            }
+        </script>
+
         <!-- Configurações do Sistema -->
         <div class="mt-8 bg-slate-800/60 p-6 rounded-xl border border-slate-700/50">
             <h2 class="text-xl font-semibold text-slate-200 mb-5 flex items-center gap-2.5">

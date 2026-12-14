@@ -61,7 +61,7 @@ services:
       context: ..
       dockerfile: Dockerfile
     container_name: sis_bkprest_worker
-    command: ["celery", "-A", "app.celery_app.celery", "worker", "--loglevel=info", "--autoscale=40,8", "-Q", "queue_logical,queue_physical,queue_maintenance"]
+    command: ["celery", "-A", "app.celery_app.celery", "worker", "-n", "worker1@%h", "--loglevel=info", "--autoscale=20,4", "--prefetch-multiplier=1", "-Q", "queue_logical,queue_physical,queue_maintenance"]
     volumes:
       - ${HOST_BACKUP_DEV:-/backup/postgresql/DEV}:/app/backups/DEV
       - ${HOST_BACKUP_PRD:-/backup/postgresql/PRD}:/app/backups/PRD
@@ -91,9 +91,50 @@ services:
       - CELERY_RESULT_BACKEND=redis://sis_bkprest_redis:6379/0
       - BROKER_URL=redis://sis_bkprest_redis:6379/0
     restart: unless-stopped
+    stop_grace_period: 60s
     cap_add:
       - LINUX_IMMUTABLE
-    cpu_shares: 256
+    cpu_shares: 512
+
+  worker_secondary:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: sis_bkprest_worker_2
+    command: ["celery", "-A", "app.celery_app.celery", "worker", "-n", "worker2@%h", "--loglevel=info", "--autoscale=20,4", "--prefetch-multiplier=1", "-Q", "queue_logical,queue_physical,queue_maintenance"]
+    volumes:
+      - ${HOST_BACKUP_DEV:-/backup/postgresql/DEV}:/app/backups/DEV
+      - ${HOST_BACKUP_PRD:-/backup/postgresql/PRD}:/app/backups/PRD
+      - ${HOST_BACKUP_PREPRD:-/backup/postgresql/PREPRD}:/app/backups/PREPRD
+      - ${HOST_BACKUP_MIGRATION:-/backup/postgresql/migration_temp}:/app/backups/migration_temp
+      - ./instance/uploads:/app/instance/uploads
+      - ./instance/logs:/app/instance/logs
+      - ../:/app
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      redis:
+        condition: service_healthy
+      web:
+        condition: service_started
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - AZURE_OPENAI_API_KEY=${AZURE_OPENAI_API_KEY:-}
+      - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
+      - AZURE_OPENAI_DEPLOYMENT=${AZURE_OPENAI_DEPLOYMENT:-}
+      - OLLAMA_HOST=http://sis_bkprest_ollama:11434
+      - TZ=America/Sao_Paulo
+      - HOST_BACKUP_PATH=/backup/postgresql/PRD
+      - HOST_IP=${HOST_IP:-}
+      - CELERY_BROKER_URL=redis://sis_bkprest_redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://sis_bkprest_redis:6379/0
+      - BROKER_URL=redis://sis_bkprest_redis:6379/0
+    restart: unless-stopped
+    stop_grace_period: 60s
+    cap_add:
+      - LINUX_IMMUTABLE
+    cpu_shares: 512
 
   flower:
     build:

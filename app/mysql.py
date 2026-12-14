@@ -27,6 +27,26 @@ def _build_mysql_compress_cmd(compression, threads=4):
     return None
 
 
+def _has_mysql_events_privilege(cursor, server_user, db_name, log_callback):
+    """Testa SHOW EVENTS em 1ms antes do mysqldump para evitar perder horas de dump
+    com erro 1044 (Access denied) apenas no final da execução."""
+    try:
+        cursor.execute("SHOW EVENTS")
+        cursor.fetchall()
+        return True
+    except Exception as ev_err:
+        err_str = str(ev_err).lower()
+        err_code = ev_err.args[0] if getattr(ev_err, 'args', None) else None
+        if err_code in (1044, 1142) or 'access denied' in err_str or '1044' in err_str:
+            log_callback(
+                f"AVISO: Usuário '{server_user}' sem privilégio EVENT no banco '{db_name}' (erro 1044). "
+                f"Omitindo '--events' para não abortar o dump ao final. "
+                f"Para incluir eventos, execute no MySQL: GRANT EVENT ON *.* TO '{server_user}'@'%';"
+            )
+            return False
+        return True
+
+
 class MySQLBackupStrategy(BackupStrategy):
     def perform_backup(self, server, db_name, backup_filepath, log_callback, **kwargs):
         mode = kwargs.get('mode', 'logical')
@@ -55,6 +75,7 @@ class MySQLBackupStrategy(BackupStrategy):
             else:
                 restic_service.init_repo(log_callback)
 
+        include_events = True
         if new_backup:
             try:
                 if not pymysql:
@@ -71,6 +92,7 @@ class MySQLBackupStrategy(BackupStrategy):
                     )
                     try:
                         with conn.cursor() as cursor:
+                            include_events = _has_mysql_events_privilege(cursor, server.username, db_name, log_callback)
                             sql = """
                                 SELECT TABLE_NAME, TABLE_ROWS, (DATA_LENGTH + INDEX_LENGTH) as TABLE_SIZE
                                 FROM information_schema.TABLES 
@@ -110,17 +132,36 @@ class MySQLBackupStrategy(BackupStrategy):
                         conn.close()
             except Exception as e:
                 log_callback(f"Aviso: Falha ao coletar estatísticas: {e}\n")
+        elif pymysql:
+            try:
+                conn = pymysql.connect(
+                    host=server.host,
+                    port=server.port,
+                    user=server.username,
+                    password=server.get_password(),
+                    database=db_name,
+                    connect_timeout=10
+                )
+                try:
+                    with conn.cursor() as cursor:
+                        include_events = _has_mysql_events_privilege(cursor, server.username, db_name, log_callback)
+                finally:
+                    conn.close()
+            except Exception:
+                pass
 
         cmd = [
             'mysqldump',
             '-h', server.host,
             '-P', str(server.port),
             '-u', server.username,
-            '--single-transaction', '--quick', '--routines', '--triggers', '--events',
+            '--single-transaction', '--quick', '--routines', '--triggers',
             '--hex-blob', '--quote-names',
             '--max-allowed-packet=512M',
             '--net-buffer-length=1048576',
         ]
+        if include_events:
+            cmd.append('--events')
         
         try:
             client_ver_out = subprocess.check_output(['mysqldump', '--version'], text=True, stderr=subprocess.STDOUT)

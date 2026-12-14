@@ -29,6 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     restic \
     mariadb-client \
     zstd \
+    pigz \
     openssh-client \
     sshpass \
     tzdata \

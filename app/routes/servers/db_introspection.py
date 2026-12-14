@@ -118,9 +118,9 @@ def get_databases(server_id):
             conn = pymysql.connect(host=server.host, port=server.port, user=server.username, password=server.get_password(), connect_timeout=5)
             with conn.cursor() as cursor:
                 cursor.execute("SHOW DATABASES")
-                # Ignora schemas virtuais somente-leitura do MySQL/MariaDB que não podem ser restaurados
-                # e causam falha no mysqldump (ex: erro 3167 em INFORMATION_SCHEMA.GLOBAL_STATUS).
-                virtual_mysql_schemas = {'information_schema', 'performance_schema'}
+                # Ignora schemas virtuais/diagnóstico do MySQL/MariaDB que não podem ser restaurados
+                # e causam falha no mysqldump (erro 3167 em GLOBAL_STATUS / permissão em sys.host_summary).
+                virtual_mysql_schemas = {'information_schema', 'performance_schema', 'sys'}
                 databases = [row[0] for row in cursor.fetchall() if row[0] and row[0].lower() not in virtual_mysql_schemas]
                 
                 if not server.version:

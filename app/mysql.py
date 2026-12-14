@@ -14,6 +14,19 @@ from app.models import db, BackupDetail
 from app.services import update_log, ResticService
 from .base import BackupStrategy
 
+def _build_mysql_compress_cmd(compression, threads=4):
+    """Retorna o comando do compactador para streams MySQL/MariaDB priorizando multi-thread
+    (zstd -T4 -1 ou pigz -p 4 -1) para evitar gargalo de 1 núcleo em bancos multi-TB."""
+    t = max(1, int(threads or 4))
+    if compression == 'zstd':
+        return ['zstd', f'-T{t}', '-1']
+    if compression == 'gzip':
+        if shutil.which('pigz'):
+            return ['pigz', '-p', str(t), '-1']
+        return ['gzip', '-1']
+    return None
+
+
 class MySQLBackupStrategy(BackupStrategy):
     def perform_backup(self, server, db_name, backup_filepath, log_callback, **kwargs):
         mode = kwargs.get('mode', 'logical')
@@ -103,7 +116,10 @@ class MySQLBackupStrategy(BackupStrategy):
             '-h', server.host,
             '-P', str(server.port),
             '-u', server.username,
-            '--single-transaction', '--quick', '--routines', '--triggers', '--events', '--hex-blob', '--quote-names'
+            '--single-transaction', '--quick', '--routines', '--triggers', '--events',
+            '--hex-blob', '--quote-names',
+            '--max-allowed-packet=512M',
+            '--net-buffer-length=1048576',
         ]
         
         try:
@@ -149,14 +165,11 @@ class MySQLBackupStrategy(BackupStrategy):
             if not deduplication_enabled:
                 output_file = open(real_output_path, 'wb')
 
-                if compression == 'gzip':
+                compress_cmd = _build_mysql_compress_cmd(compression, threads=4)
+                if compress_cmd:
+                    log_callback(f"Compactação em stream ativada: {' '.join(compress_cmd)}")
                     dump_process = subprocess.Popen(cmd, env=dump_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                    compress_process = subprocess.Popen(['gzip'], stdin=dump_process.stdout, stdout=output_file, stderr=subprocess.PIPE)
-                    dump_process.stdout.close()
-                    process = compress_process
-                elif compression == 'zstd':
-                    dump_process = subprocess.Popen(cmd, env=dump_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                    compress_process = subprocess.Popen(['zstd'], stdin=dump_process.stdout, stdout=output_file, stderr=subprocess.PIPE)
+                    compress_process = subprocess.Popen(compress_cmd, stdin=dump_process.stdout, stdout=output_file, stderr=subprocess.PIPE)
                     dump_process.stdout.close()
                     process = compress_process
                 else:

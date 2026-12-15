@@ -327,7 +327,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (backup.status === 'Failed') {
                     actions += `<button data-task-type="backup" data-task-id="${backup.id}" class="ml-2 text-xs text-blue-400 hover:underline retry-backup-btn">Retentar</button>`;
                 }
-                actions += `<button data-backup-id="${backup.id}" class="ml-2 text-xs text-red-400 hover:underline delete-backup-btn">Excluir</button>`;
             } else if (backup.status === 'Running') {
                 actions = `<button data-backup-id="${backup.id}" class="text-xs text-yellow-400 hover:underline pause-backup-btn">Pausar</button>`;
                 actions += `<button data-backup-id="${backup.id}" class="ml-2 text-xs text-cyan-400 hover:underline view-upload-btn">Ver Upload</button>`;
@@ -541,23 +540,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 e.preventDefault();
                 const backupId = e.target.dataset.backupId;
                 if (typeof window.openUploadProgressModal === 'function') window.openUploadProgressModal(backupId);
-            } else if (e.target.classList.contains('delete-backup-btn')) {
-                e.preventDefault();
-                const backupId = e.target.dataset.backupId;
-                if (!confirm('Tem certeza que deseja excluir este backup permanentemente? Isso removerá os arquivos locais e da nuvem (se houver).')) return;
-                try {
-                    const url = window.BACKUPS_DELETE_URL_TEMPLATE
-                        ? window.BACKUPS_DELETE_URL_TEMPLATE.replace('BACKUP_ID', encodeURIComponent(backupId))
-                        : `/delete_backup/${encodeURIComponent(backupId)}`;
-                    const response = await fetch(url, { method: 'POST' });
-                    const result = await response.json();
-                    if (!response.ok) throw new Error(result.message || 'Erro no servidor.');
-                    if (typeof window.showToast === 'function') window.showToast(result.message, 'success');
-                    e.target.closest('tr').remove();
-                    window.backupsData = window.backupsData.filter(b => b.id != backupId);
-                } catch (error) {
-                    if (typeof window.showToast === 'function') window.showToast(`Erro ao excluir backup: ${error.message}`, 'error');
-                }
             } else if (e.target.classList.contains('cancel-backup-btn')) {
                 e.preventDefault();
                 const backupId = e.target.dataset.backupId;

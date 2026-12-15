@@ -20,6 +20,7 @@ class TestBackupsAuditAndUiRestrictions(unittest.TestCase):
             backups_js = f.read()
         self.assertNotIn('mark-success-backup-btn', backups_js)
         self.assertNotIn('Marcar Sucesso', backups_js)
+        self.assertNotIn('delete-backup-btn', backups_js)
 
         with open(os.path.join(REPO_ROOT, 'app', 'templates', 'backup_details.html'), 'r', encoding='utf-8') as f:
             backup_details_html = f.read()

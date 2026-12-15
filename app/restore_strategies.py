@@ -996,15 +996,149 @@ class SQLServerRestoreStrategy(RestoreStrategy):
 
                 raise e
 
+def _detect_mydumper_dir(backup_filepath):
+    """Retorna o diretório de dump mydumper caso contenha 'metadata' ou arquivos '*-schema.sql*', senão None."""
+    if not backup_filepath or not os.path.isdir(backup_filepath):
+        return None
+
+    def _looks_like_mydumper(path):
+        try:
+            entries = os.listdir(path)
+        except OSError:
+            return False
+        if 'metadata' in entries and os.path.isfile(os.path.join(path, 'metadata')):
+            return True
+        return any(
+            f.endswith('-schema.sql') or f.endswith('-schema.sql.zst') or f.endswith('-schema.sql.gz')
+            for f in entries
+        )
+
+    if _looks_like_mydumper(backup_filepath):
+        return backup_filepath
+
+    try:
+        entries = os.listdir(backup_filepath)
+        if len(entries) == 1:
+            sub = os.path.join(backup_filepath, entries[0])
+            if os.path.isdir(sub) and _looks_like_mydumper(sub):
+                return sub
+    except OSError:
+        pass
+    return None
+
+
+def _build_myloader_cmd(defaults_file, dump_dir, new_db_name, threads=4):
+    """Monta comando myloader multi-thread para restaurar dumps paralelos gerados pelo mydumper."""
+    effective_threads = max(1, min(int(threads or 4), 16))
+    return [
+        'myloader',
+        f'--defaults-file={defaults_file}',
+        '--directory', dump_dir,
+        '--database', new_db_name,
+        '--threads', str(effective_threads),
+        '--overwrite-tables',
+        '--verbose', '2',
+    ]
+
+
 class MySQLRestoreStrategy(RestoreStrategy):
     def perform_restore(self, server, new_db_name, db_owner, backup_filepath, log_callback, **kwargs):
         log_callback(f"Iniciando restore MySQL para '{new_db_name}'...")
-        
-        if not shutil.which('mysql'):
-             raise Exception("Executável 'mysql' não encontrado.")
-             
+
         if not pymysql:
             raise Exception("Driver pymysql não instalado.")
+
+        mydumper_dir = _detect_mydumper_dir(backup_filepath)
+
+        if mydumper_dir:
+            if not shutil.which('myloader'):
+                raise Exception("Backup em formato mydumper detectado, mas executável 'myloader' não encontrado.")
+
+            # 1. Criar Banco (se não existir)
+            try:
+                conn = pymysql.connect(
+                    host=server.host,
+                    port=server.port,
+                    user=server.username,
+                    password=server.get_password(),
+                    connect_timeout=10
+                )
+                with conn.cursor() as cursor:
+                    safe_db = new_db_name.replace('`', '``')
+                    cursor.execute(f"CREATE DATABASE IF NOT EXISTS `{safe_db}`")  # nosec B608
+                conn.close()
+                log_callback(f"Banco de dados '{new_db_name}' verificado/criado.")
+            except Exception as e:
+                raise Exception(f"Erro ao criar banco de destino: {e}")
+
+            from app.mysql import _write_mysql_defaults_file
+            effective_threads = max(2, min(int(kwargs.get('parallelism') or 4), 16))
+            defaults_file = _write_mysql_defaults_file(server, prefix='myloader_')
+            cmd = _build_myloader_cmd(defaults_file, mydumper_dir, new_db_name, threads=effective_threads)
+            log_callback(f"Formato paralelo mydumper detectado em '{mydumper_dir}'. Restaurando via myloader ({effective_threads} threads)...")
+            log_callback(f"DEBUG: Executando comando: {' '.join(cmd)}")
+
+            out_lines = []
+            err_lines = []
+
+            def _drain(pipe, collector):
+                try:
+                    for raw_line in iter(pipe.readline, b''):
+                        txt = raw_line.decode('utf-8', errors='ignore').strip()
+                        if txt:
+                            collector.append(txt)
+                            if len(collector) > 200:
+                                del collector[:-200]
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
+
+            threads_list = []
+            try:
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                if proc.stdout:
+                    t_out = threading.Thread(target=_drain, args=(proc.stdout, out_lines), daemon=True)
+                    t_out.start()
+                    threads_list.append(t_out)
+                if proc.stderr:
+                    t_err = threading.Thread(target=_drain, args=(proc.stderr, err_lines), daemon=True)
+                    t_err.start()
+                    threads_list.append(t_err)
+
+                t_start = time.time()
+                last_report = t_start
+                while proc.poll() is None:
+                    time.sleep(5)
+                    now_ts = time.time()
+                    if (now_ts - last_report) >= 60:
+                        last_report = now_ts
+                        elapsed = int(now_ts - t_start)
+                        elapsed_str = f"{elapsed // 3600}h {(elapsed % 3600) // 60}m" if elapsed >= 3600 else f"{elapsed // 60}m {elapsed % 60}s"
+                        log_callback(f"⏳ Restore MySQL (myloader -t {effective_threads}) em andamento | Decorrido: {elapsed_str}")
+
+                rc = proc.wait()
+                for t in threads_list:
+                    t.join(timeout=5)
+
+                if rc != 0:
+                    err_msg = "\n".join(err_lines[-20:] or out_lines[-20:]) or f"myloader retornou código {rc}"
+                    raise Exception(f"Erro no restore MySQL (myloader código {rc}): {err_msg}")
+
+                log_callback("Restore MySQL (myloader) concluído com sucesso.")
+                return
+            finally:
+                if defaults_file and os.path.exists(defaults_file):
+                    try:
+                        os.remove(defaults_file)
+                    except OSError:
+                        pass
+
+        if not shutil.which('mysql'):
+             raise Exception("Executável 'mysql' não encontrado.")
 
         # Handle directory input (common with the backup logic)
         real_backup_path = backup_filepath

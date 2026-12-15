@@ -419,7 +419,18 @@ def compress_directory_with_logging(source_dir, output_zip_base, log_callback, h
     hb_thread.start()
 
     try:
-        zip_filepath = shutil.make_archive(base_name=output_zip_base, format='zip', root_dir=source_dir)
+        import zipfile
+        already_compressed_exts = ('.zst', '.zstd', '.gz', '.bz2', '.xz', '.lz4', '.zip')
+        zip_filepath = f"{output_zip_base}.zip"
+        with zipfile.ZipFile(zip_filepath, 'w', compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+            for root, _, files in os.walk(source_dir):
+                for f in files:
+                    fp = os.path.join(root, f)
+                    if os.path.islink(fp):
+                        continue
+                    arcname = os.path.relpath(fp, source_dir)
+                    comp_type = zipfile.ZIP_STORED if f.lower().endswith(already_compressed_exts) else zipfile.ZIP_DEFLATED
+                    zf.write(fp, arcname=arcname, compress_type=comp_type)
         elapsed = time.time() - start_time
         mins, secs = divmod(int(elapsed), 60)
         hrs, mins = divmod(mins, 60)

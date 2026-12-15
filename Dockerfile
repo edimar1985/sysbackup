@@ -38,6 +38,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && curl https://packages.microsoft.com/config/debian/12/prod.list | tee /etc/apt/sources.list.d/mssql-release.list \
     && apt-get update \
     && ACCEPT_EULA=Y apt-get install -y msodbcsql18 mssql-tools18 \
+    # Instala mydumper/myloader oficial (v1.0.19-1 Bookworm com ZSTD e multi-thread) com fallback para apt
+    && ARCH="$(dpkg --print-architecture)" \
+    && (curl -fsSL "https://github.com/mydumper/mydumper/releases/download/v1.0.19-1/mydumper_1.0.19-1.bookworm_${ARCH}.deb" -o /tmp/mydumper.deb \
+        && apt-get install -y --no-install-recommends /tmp/mydumper.deb \
+        && rm -f /tmp/mydumper.deb \
+        || apt-get install -y --no-install-recommends mydumper) \
     # Instala mongodb-database-tools (mongodump, mongorestore) oficial para Debian 12
     && curl -fsSL https://fastdl.mongodb.org/tools/db/mongodb-database-tools-debian12-x86_64-100.9.4.tgz -o /tmp/mongodb-tools.tgz \
     && tar -xvf /tmp/mongodb-tools.tgz -C /tmp \

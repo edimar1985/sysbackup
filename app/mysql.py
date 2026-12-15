@@ -1,6 +1,7 @@
 import os
 import subprocess
 import shutil
+import tempfile
 import threading
 import time
 from flask import current_app
@@ -13,6 +14,118 @@ except ImportError:
 from app.models import db, BackupDetail
 from app.services import update_log, ResticService
 from .base import BackupStrategy
+
+_MYDUMPER_CAPS_CACHE = {}
+
+
+def _escape_mysql_cnf_value(value):
+    """Escapa aspas e barras invertidas para uso seguro em arquivo my.cnf ([client])."""
+    return str(value or '').replace('\\', '\\\\').replace('"', '\\"')
+
+
+def _write_mysql_defaults_file(server, prefix='mydumper_'):
+    """Cria arquivo temporário my.cnf (permissão 0600) para não expor senha em argumentos/ps."""
+    fd, path = tempfile.mkstemp(prefix=prefix, suffix='.cnf', dir='/tmp' if os.path.isdir('/tmp') else None)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    pwd = _escape_mysql_cnf_value(server.get_password())
+    user = _escape_mysql_cnf_value(server.username)
+    host = str(server.host)
+    port = str(server.port)
+    content = (
+        "[client]\n"
+        f'host="{host}"\n'
+        f'port={port}\n'
+        f'user="{user}"\n'
+        f'password="{pwd}"\n'
+    )
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write(content)
+    return path
+
+
+def _get_mydumper_capabilities(binary='mydumper'):
+    """Detecta flags suportadas pelo binário mydumper instalado (compatível com v0.10..v1.0+)."""
+    if binary in _MYDUMPER_CAPS_CACHE:
+        return _MYDUMPER_CAPS_CACHE[binary]
+    try:
+        out = subprocess.check_output([binary, '--help'], text=True, stderr=subprocess.STDOUT, timeout=10)
+    except Exception:
+        out = ''
+    out_lower = out.lower()
+    caps = {
+        'has_sync_thread_lock_mode': '--sync-thread-lock-mode' in out,
+        'has_trx_tables': '--trx-tables' in out,
+        'has_trx_consistency_only': '--trx-consistency-only' in out,
+        'has_zstd_compress': 'zstd' in out_lower,
+        'has_hex_blob': '--hex-blob' in out,
+    }
+    _MYDUMPER_CAPS_CACHE[binary] = caps
+    return caps
+
+
+def _build_mydumper_cmd(defaults_file, db_name, output_dir, threads, compression, include_events, caps, rows_per_chunk=500000):
+    """Monta comando mydumper multi-thread sem FTWRL (seguro para MySQL 5.7 e 8.0)."""
+    effective_threads = max(1, min(int(threads or 2), 16))
+    cmd = [
+        'mydumper',
+        f'--defaults-file={defaults_file}',
+        '--database', db_name,
+        '--outputdir', output_dir,
+        '--threads', str(effective_threads),
+        '--rows', str(int(rows_per_chunk)),
+        '--routines',
+        '--triggers',
+        '--verbose', '2',
+    ]
+    if include_events:
+        cmd.append('--events')
+    if caps.get('has_hex_blob'):
+        cmd.append('--hex-blob')
+
+    # Consistência InnoDB sem FLUSH TABLES WITH READ LOCK (compatível com MySQL 5.7 e 8.0)
+    if caps.get('has_sync_thread_lock_mode'):
+        cmd.append('--sync-thread-lock-mode=NO_LOCK')
+        if caps.get('has_trx_tables'):
+            cmd.append('--trx-tables')
+    elif caps.get('has_trx_consistency_only'):
+        cmd.extend(['--trx-consistency-only', '--no-locks'])
+    else:
+        cmd.append('--no-locks')
+
+    # Compressão nativa por chunk em paralelo
+    if compression == 'zstd':
+        if caps.get('has_zstd_compress'):
+            cmd.append('--compress=ZSTD')
+        else:
+            cmd.append('--compress')
+    elif compression == 'gzip':
+        if caps.get('has_zstd_compress'):
+            cmd.append('--compress=GZIP')
+        else:
+            cmd.append('--compress')
+
+    return cmd
+
+
+def _get_dir_size_and_count(directory):
+    """Retorna (total_bytes, file_count) acumulados em um diretório em andamento."""
+    total_bytes = 0
+    file_count = 0
+    try:
+        for root, _, files in os.walk(directory):
+            for fname in files:
+                file_count += 1
+                try:
+                    total_bytes += os.path.getsize(os.path.join(root, fname))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total_bytes, file_count
+
 
 def _build_mysql_compress_cmd(compression, threads=4):
     """Retorna o comando do compactador para streams MySQL/MariaDB priorizando multi-thread
@@ -53,11 +166,21 @@ class MySQLBackupStrategy(BackupStrategy):
         new_backup = kwargs.get('new_backup')
         deduplication_enabled = kwargs.get('deduplication_enabled', False)
         compression = kwargs.get('compression', 'gzip')
+        parallelism = kwargs.get('parallelism', 2)
+        force_engine = (kwargs.get('engine') or '').strip().lower()
         
         log_callback(f"Iniciando backup MySQL/MariaDB para '{db_name}'...")
-        
-        if not shutil.which('mysqldump'):
-             raise Exception("Executável 'mysqldump' não encontrado no sistema.")
+
+        mydumper_bin = shutil.which('mydumper')
+        use_mydumper = (
+            force_engine != 'mysqldump'
+            and not deduplication_enabled
+            and os.path.isdir(backup_filepath)
+            and bool(mydumper_bin)
+        )
+
+        if not use_mydumper and not shutil.which('mysqldump'):
+            raise Exception("Executável 'mysqldump' (ou 'mydumper') não encontrado no sistema.")
 
         dump_env = os.environ.copy()
         dump_env['MYSQL_PWD'] = server.get_password()
@@ -149,6 +272,98 @@ class MySQLBackupStrategy(BackupStrategy):
                     conn.close()
             except Exception:
                 pass
+
+        if use_mydumper:
+            effective_threads = max(2, min(int(parallelism or 2), 16))
+            caps = _get_mydumper_capabilities(mydumper_bin)
+            defaults_file = _write_mysql_defaults_file(server, prefix='mydumper_')
+            cmd = _build_mydumper_cmd(
+                defaults_file=defaults_file,
+                db_name=db_name,
+                output_dir=backup_filepath,
+                threads=effective_threads,
+                compression=compression,
+                include_events=include_events,
+                caps=caps,
+            )
+            log_callback(
+                f"Modo paralelo ativado: mydumper ({effective_threads} threads | compressão: {compression} | "
+                f"lock-free InnoDB compatível com MySQL 5.7/8.0)"
+            )
+            log_callback(f"DEBUG: Executando comando: {' '.join(cmd)}")
+
+            md_out_lines = []
+            md_err_lines = []
+
+            def _drain_md_pipe(pipe, collector):
+                try:
+                    for raw_line in iter(pipe.readline, b''):
+                        line_txt = raw_line.decode('utf-8', errors='ignore').strip()
+                        if line_txt:
+                            collector.append(line_txt)
+                            if len(collector) > 200:
+                                del collector[:-200]
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
+
+            md_threads = []
+            try:
+                md_proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                if md_proc.stdout:
+                    t_out = threading.Thread(target=_drain_md_pipe, args=(md_proc.stdout, md_out_lines), daemon=True)
+                    t_out.start()
+                    md_threads.append(t_out)
+                if md_proc.stderr:
+                    t_err = threading.Thread(target=_drain_md_pipe, args=(md_proc.stderr, md_err_lines), daemon=True)
+                    t_err.start()
+                    md_threads.append(t_err)
+
+                t_start = time.time()
+                last_report_ts = t_start
+                while md_proc.poll() is None:
+                    time.sleep(5)
+                    now_ts = time.time()
+                    if (now_ts - last_report_ts) >= 60:
+                        last_report_ts = now_ts
+                        elapsed = int(now_ts - t_start)
+                        elapsed_str = f"{elapsed // 3600}h {(elapsed % 3600) // 60}m" if elapsed >= 3600 else f"{elapsed // 60}m {elapsed % 60}s"
+                        curr_bytes, fcount = _get_dir_size_and_count(backup_filepath)
+                        curr_gb = curr_bytes / (1024 * 1024 * 1024)
+                        log_callback(
+                            f"⏳ Backup MySQL (mydumper -t {effective_threads}) em andamento: "
+                            f"{curr_gb:.2f} GB gravados ({fcount} arquivos) | Decorrido: {elapsed_str}"
+                        )
+                        if new_backup and curr_bytes > 0:
+                            try:
+                                new_backup.size_bytes = curr_bytes
+                                db.session.commit()
+                            except Exception:
+                                db.session.rollback()
+
+                md_rc = md_proc.wait()
+                for t in md_threads:
+                    t.join(timeout=5)
+
+                if md_rc != 0:
+                    err_lines = md_err_lines[-20:] or md_out_lines[-20:]
+                    err_msg = "\n".join(err_lines) or f"mydumper retornou código {md_rc}"
+                    raise Exception(f"Falha no mydumper (código {md_rc}): {err_msg}")
+
+                final_bytes, final_files = _get_dir_size_and_count(backup_filepath)
+                final_gb = final_bytes / (1024 * 1024 * 1024)
+                log_callback(f"Backup MySQL (mydumper) concluído com sucesso: {final_files} arquivo(s), {final_gb:.2f} GB.")
+                return
+            finally:
+                if defaults_file and os.path.exists(defaults_file):
+                    try:
+                        os.remove(defaults_file)
+                    except OSError:
+                        pass
 
         cmd = [
             'mysqldump',

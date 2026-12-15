@@ -201,13 +201,21 @@ def api_data_backups():
 def pause_backup(backup_id):
     backup = Backup.query.get_or_404(backup_id)
     if backup.status == 'Running':
+        from app.services.audit_trigger import set_backup_audit_context
+        audit_via_trigger = set_backup_audit_context(
+            db.session,
+            user_id=current_user.id,
+            action='pause_backup',
+            source='portal',
+        )
         backup.status = 'Paused'
         db.session.commit()
-        
-        audit_log = AuditLog(user_id=current_user.id, action='pause_backup', target_type='Backup', target_id=backup.id, details={'filename': backup.filename})
-        db.session.add(audit_log)
-        db.session.commit()
-        
+
+        if not audit_via_trigger:
+            audit_log = AuditLog(user_id=current_user.id, action='pause_backup', target_type='Backup', target_id=backup.id, details={'filename': backup.filename})
+            db.session.add(audit_log)
+            db.session.commit()
+
         return jsonify({'status': 'success', 'message': 'Backup pausado. O processo será suspenso em instantes.'})
     return jsonify({'status': 'error', 'message': 'Apenas backups em execução podem ser pausados.'}), 400
 
@@ -217,12 +225,20 @@ def pause_backup(backup_id):
 def resume_backup(backup_id):
     backup = Backup.query.get_or_404(backup_id)
     if backup.status == 'Paused':
+        from app.services.audit_trigger import set_backup_audit_context
+        audit_via_trigger = set_backup_audit_context(
+            db.session,
+            user_id=current_user.id,
+            action='resume_backup',
+            source='portal',
+        )
         backup.status = 'Running'
         db.session.commit()
-        
-        audit_log = AuditLog(user_id=current_user.id, action='resume_backup', target_type='Backup', target_id=backup.id, details={'filename': backup.filename})
-        db.session.add(audit_log)
-        db.session.commit()
+
+        if not audit_via_trigger:
+            audit_log = AuditLog(user_id=current_user.id, action='resume_backup', target_type='Backup', target_id=backup.id, details={'filename': backup.filename})
+            db.session.add(audit_log)
+            db.session.commit()
         return jsonify({'status': 'success', 'message': 'Backup retomado.'})
     return jsonify({'status': 'error', 'message': 'Este backup não está pausado.'}), 400
 
@@ -230,7 +246,10 @@ def resume_backup(backup_id):
 @bp.route('/api/backup/<int:backup_id>/change_status', methods=['POST'])
 @login_required
 def change_backup_status(backup_id):
-    """Permite alterar o status de um backup manualmente (ex: alterar Failed para Success)."""
+    """Permite alterar o status de um backup manualmente (restrito a administradores e auditado)."""
+    if not current_user.is_administrator:
+        return jsonify({'status': 'error', 'message': 'Acesso negado. Apenas administradores podem alterar o status manualmente.'}), 403
+
     backup = Backup.query.get_or_404(backup_id)
     data = request.get_json() or {}
     new_status = data.get('status')
@@ -238,6 +257,14 @@ def change_backup_status(backup_id):
     if new_status not in ['Success', 'Failed', 'Pending', 'Running']:
         return jsonify({'status': 'error', 'message': 'Status inválido. Escolha: Success, Failed ou Pending.'}), 400
 
+    old_status = backup.status
+    from app.services.audit_trigger import set_backup_audit_context
+    audit_via_trigger = set_backup_audit_context(
+        db.session,
+        user_id=current_user.id,
+        action='update_backup_status',
+        source='portal',
+    )
     backup.status = new_status
     if new_status == 'Success':
         backup.error_details = None
@@ -246,6 +273,18 @@ def change_backup_status(backup_id):
         backup.percentage = 100
 
     db.session.commit()
+
+    if not audit_via_trigger:
+        audit_log = AuditLog(
+            user_id=current_user.id,
+            action='update_backup_status',
+            target_type='Backup',
+            target_id=backup.id,
+            details={'filename': backup.filename, 'old_status': old_status, 'new_status': new_status},
+        )
+        db.session.add(audit_log)
+        db.session.commit()
+
     return jsonify({
         'status': 'success', 
         'message': f'Status do backup #{backup.id} alterado para "{new_status}" com sucesso!'

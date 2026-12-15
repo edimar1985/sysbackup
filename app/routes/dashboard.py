@@ -59,7 +59,7 @@ def index():
     schedules_dict = [s.to_dict() for s in schedules_list]
     migrations_dict = []
 
-    audit_logs_list = AuditLog.query.order_by(AuditLog.timestamp.desc()).all() if current_user.is_administrator else []
+    audit_logs_list = AuditLog.query.order_by(AuditLog.timestamp.desc()).limit(500).all() if current_user.is_administrator else []
     audit_logs_dict = []
     for log in audit_logs_list:
         l_dict = log.to_dict()

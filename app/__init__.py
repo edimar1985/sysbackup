@@ -147,6 +147,8 @@ def create_app(config_class=Config):
                         conn.commit()
             from app.models import ensure_table_exports_table
             ensure_table_exports_table()
+            from app.services.audit_trigger import ensure_backups_audit_trigger
+            ensure_backups_audit_trigger(db.engine)
         except Exception:
             pass
 

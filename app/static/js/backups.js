@@ -325,7 +325,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 actions = `<button data-task-type="backup" data-task-id="${backup.id}" class="text-xs text-cyan-400 hover:underline analyze-ai-btn">Analisar</button>`;
                 if (backup.status === 'Success') actions += `<button data-backup-id="${backup.id}" class="ml-2 text-xs text-purple-400 hover:underline create-explorer-btn">Explorar</button>`;
                 if (backup.status === 'Failed') {
-                    actions += `<button data-backup-id="${backup.id}" class="ml-2 text-xs text-emerald-400 hover:underline mark-success-backup-btn" title="Alterar status para Sucesso">Marcar Sucesso</button>`;
                     actions += `<button data-task-type="backup" data-task-id="${backup.id}" class="ml-2 text-xs text-blue-400 hover:underline retry-backup-btn">Retentar</button>`;
                 }
                 actions += `<button data-backup-id="${backup.id}" class="ml-2 text-xs text-red-400 hover:underline delete-backup-btn">Excluir</button>`;
@@ -495,26 +494,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 const { taskType, taskId } = analyzeBtn.dataset;
                 if (typeof window.analyzeTaskLog === 'function') {
                     window.analyzeTaskLog(taskType, taskId);
-                }
-            } else if (e.target.classList.contains('mark-success-backup-btn')) {
-                e.preventDefault();
-                const backupId = e.target.dataset.backupId;
-                if (!confirm('Deseja alterar o status deste backup para Success?')) return;
-                try {
-                    const response = await fetch(`/api/backup/${encodeURIComponent(backupId)}/change_status`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ status: 'Success' })
-                    });
-                    const result = await response.json();
-                    if (result.status === 'success') {
-                        if (typeof window.showToast === 'function') window.showToast(result.message, 'success');
-                        window.loadBackupsLazy(1, false);
-                    } else {
-                        if (typeof window.showToast === 'function') window.showToast(result.message, 'error');
-                    }
-                } catch (err) {
-                    if (typeof window.showToast === 'function') window.showToast(`Erro: ${err.message}`, 'error');
                 }
             } else if (e.target.classList.contains('retry-backup-btn')) {
                 e.preventDefault();

@@ -37,7 +37,6 @@
                             {% elif backup.mode == 'wal' %}<span class=px-2 py-0.5 rounded text-xs font-medium bg-emerald-900/50 text-emerald-400 border border-emerald-700/50>WAL</span>{% else %}
                                 <span class="px-2 py-0.5 rounded text-xs font-medium bg-red-900/50 text-red-400">{{ backup.status }}</span>
                             {% endif %}
-                            <button onclick="changeBackupStatus('{{ backup.id }}')" class="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-600 rounded text-[10px] cursor-pointer shadow" title="Alterar status manualmente">Alterar Status</button>
                         </div>
                     </div>
                     <div class="flex justify-between"><span class="text-gray-500">Duração:</span> <span class="text-gray-200">{{ backup.duration }}</span></div>
@@ -119,26 +118,5 @@
             </div>
         </div>
     </div>
-    <script>
-        function changeBackupStatus(backupId) {
-            const newStatus = prompt("Digite o novo status (Success, Failed, Pending):", "Success");
-            if (!newStatus) return;
-            fetch(`/api/backup/${backupId}/change_status`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: newStatus.trim() })
-            })
-            .then(r => r.json())
-            .then(data => {
-                if (data.status === 'success') {
-                    alert(data.message);
-                    window.location.reload();
-                } else {
-                    alert('Erro: ' + (data.message || 'Falha ao alterar status.'));
-                }
-            })
-            .catch(e => alert('Erro de comunicação: ' + e));
-        }
-    </script>
 </body>
 </html>

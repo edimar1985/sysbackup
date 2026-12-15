@@ -99,12 +99,20 @@ def delete_backup(backup_id):
             else:
                 os.remove(full_path)
         
+        from app.services.audit_trigger import set_backup_audit_context
+        audit_via_trigger = set_backup_audit_context(
+            db.session,
+            user_id=current_user.id,
+            action='delete_backup',
+            source='portal',
+        )
         db.session.delete(backup)
         db.session.commit()
-        
-        audit_log = AuditLog(user_id=current_user.id, action='delete_backup', target_type='Backup', target_id=backup.id, details={'filename': backup.filename})
-        db.session.add(audit_log)
-        db.session.commit()
+
+        if not audit_via_trigger:
+            audit_log = AuditLog(user_id=current_user.id, action='delete_backup', target_type='Backup', target_id=backup.id, details={'filename': backup.filename})
+            db.session.add(audit_log)
+            db.session.commit()
 
         return jsonify({'status': 'success', 'message': 'Backup excluído com sucesso.'})
     except PermissionError:
@@ -116,23 +124,31 @@ def delete_backup(backup_id):
 @login_required
 def cancel_backup(backup_id):
     backup = Backup.query.get_or_404(backup_id)
+    from app.services.audit_trigger import set_backup_audit_context
+    audit_via_trigger = set_backup_audit_context(
+        db.session,
+        user_id=current_user.id,
+        action='cancel_backup',
+        source='portal',
+    )
     backup.status = 'Failed'
     backup.error_details = 'Cancelado manualmente pelo usuário.'
     backup.finished_at = datetime.datetime.utcnow()
     db.session.commit()
-    
-    try:
-        audit_log = AuditLog(
-            user_id=current_user.id,
-            action='cancel_backup',
-            target_type='Backup',
-            target_id=backup.id,
-            details={'filename': backup.filename}
-        )
-        db.session.add(audit_log)
-        db.session.commit()
-    except Exception:
-        pass
+
+    if not audit_via_trigger:
+        try:
+            audit_log = AuditLog(
+                user_id=current_user.id,
+                action='cancel_backup',
+                target_type='Backup',
+                target_id=backup.id,
+                details={'filename': backup.filename}
+            )
+            db.session.add(audit_log)
+            db.session.commit()
+        except Exception:
+            pass
         
     return jsonify({'status': 'success', 'message': 'Backup cancelado com sucesso.'})
 

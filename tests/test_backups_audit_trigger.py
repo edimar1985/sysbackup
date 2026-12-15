@@ -40,6 +40,7 @@ class TestBackupsAuditAndUiRestrictions(unittest.TestCase):
         self.assertIn(f'CREATE OR REPLACE FUNCTION "projeto".{AUDIT_FUNCTION_NAME}()', fn_ddl)
         self.assertIn('to_jsonb(OLD) IS NOT DISTINCT FROM to_jsonb(NEW)', fn_ddl)
         self.assertNotIn('OLD IS NOT DISTINCT FROM NEW', fn_ddl)
+        self.assertIn("(v_changes - 'size_bytes' - 'percentage')", fn_ddl)
         self.assertIn('TG_TABLE_SCHEMA', fn_ddl)
         self.assertIn("app.current_user_id", fn_ddl)
         self.assertIn("app.audit_action", fn_ddl)

@@ -121,6 +121,14 @@ BEGIN
             RETURN NEW;
         END IF;
 
+        -- Evita ruído de telemetria (atualizações periódicas de size_bytes/percentage
+        -- enquanto o backup está em andamento Running -> Running sem alterar outros campos)
+        IF OLD.status = 'Running'
+           AND NEW.status = 'Running'
+           AND (v_changes - 'size_bytes' - 'percentage') = '{}'::jsonb THEN
+            RETURN NEW;
+        END IF;
+
         v_details := jsonb_build_object(
             'filename', COALESCE(NEW.filename, OLD.filename),
             'database_name', COALESCE(NEW.database_name, OLD.database_name),

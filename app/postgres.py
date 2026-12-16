@@ -580,6 +580,7 @@ class PostgresBackupStrategy(BackupStrategy):
                         err_full = " | ".join(last_errors[-2:]) if last_errors else "Verifique o log."
                         raise Exception(f"pg_basebackup FULL (Fallback) falhou com Exit Code {proc_full.returncode}: {err_full}")
                     else:
+                        process = proc_full
                         log_callback("Backup FULL de Fallback concluído com sucesso!")
                 else:
                     raise Exception(f"pg_basebackup falhou com Exit Code {process.returncode}: {error_details}")

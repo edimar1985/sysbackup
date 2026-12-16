@@ -3,6 +3,7 @@ import os
 import time
 import shutil
 import subprocess
+import threading
 import traceback
 import re
 import tarfile
@@ -28,6 +29,200 @@ def _normalize_preload_lib_name(lib_name):
     if cleaned.endswith('.so'):
         cleaned = cleaned[:-3]
     return os.path.basename(cleaned) if '/' in cleaned else cleaned
+
+
+def _is_tar_zst_filename(path):
+    """Retorna True se o caminho/nome terminar em .tar.zst ou .tar.zstd."""
+    return bool(path) and str(path).lower().endswith(('.tar.zst', '.tar.zstd'))
+
+
+def _extract_tar_zst_local(archive_path, dest_dir):
+    """Extrai um arquivo .tar.zst/.tar.zstd localmente em dest_dir usando zstd -dc -T0 | tar -xf -
+    com dreno dedicado de stderr. Usa fallback Python zstandard+tarfile se o binário zstd não existir.
+    """
+    os.makedirs(dest_dir, exist_ok=True)
+    if shutil.which("zstd") and shutil.which("tar"):
+        zstd_proc = subprocess.Popen(
+            ["zstd", "-dc", "-T0", archive_path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        tar_proc = subprocess.Popen(
+            ["tar", "-xf", "-", "-C", dest_dir],
+            stdin=zstd_proc.stdout,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        zstd_proc.stdout.close()
+
+        zstd_err = []
+        tar_err = []
+
+        def _drain(stream, dest):
+            try:
+                for raw in iter(stream.readline, b''):
+                    line = raw.decode('utf-8', errors='ignore').strip()
+                    if line and len(dest) < 50:
+                        dest.append(line)
+            except Exception:
+                pass
+            finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+        t_z = threading.Thread(target=_drain, args=(zstd_proc.stderr, zstd_err), daemon=True)
+        t_t = threading.Thread(target=_drain, args=(tar_proc.stderr, tar_err), daemon=True)
+        t_z.start()
+        t_t.start()
+
+        tar_rc = tar_proc.wait()
+        zstd_rc = zstd_proc.wait()
+        t_z.join(timeout=5)
+        t_t.join(timeout=5)
+
+        if tar_rc != 0 or zstd_rc != 0:
+            err_msg = " | ".join((zstd_err + tar_err)[-4:]) or f"zstd_rc={zstd_rc}, tar_rc={tar_rc}"
+            raise Exception(f"Erro ao extrair arquivo .tar.zst ({os.path.basename(archive_path)}): {err_msg}")
+        return
+
+    import zstandard
+    dctx = zstandard.ZstdDecompressor()
+    with open(archive_path, 'rb') as fh:
+        with dctx.stream_reader(fh) as reader:
+            with tarfile.open(fileobj=reader, mode='r|*') as tf:
+                tf.extractall(dest_dir)
+
+
+def _check_remote_has_zstd(ssh):
+    """Verifica uma única vez via SSH se o binário zstd está instalado no servidor remoto."""
+    try:
+        _, stdout, stderr = ssh.exec_command("command -v zstd >/dev/null 2>&1")
+        rc = stdout.channel.recv_exit_status()
+        try:
+            stdout.read()
+            stderr.read()
+        except Exception:
+            pass
+        return rc == 0
+    except Exception:
+        return False
+
+
+def _stream_wal_package_to_ssh(ssh, wal_file, filename, remote_data_dir, remote_wal_dir, task_id, remote_has_zstd=None):
+    """Envia e extrai um pacote WAL (.zip, .tar.zst/.tar.zstd, .tar.gz/.tgz/.tar ou arquivo WAL avulso)
+    no servidor remoto via SSH, drenando stderr em thread dedicada para evitar deadlock de pipe.
+    Para .tar.zst: usa descompressão remota (zstd -dc | sudo tar -xf -) se zstd existir no destino,
+    ou descompressão local on-the-fly (zstd -dc -T0 -> sudo tar -xf -) caso o destino não possua zstd.
+    """
+    wal_lower = wal_file.lower()
+    is_zip = wal_lower.endswith('.zip')
+    is_tar_zst = _is_tar_zst_filename(wal_file)
+    is_tar = wal_lower.endswith(('.tar.gz', '.tgz', '.tar'))
+
+    local_decompress_zstd = False
+    if is_zip:
+        remote_temp_zip = f"{remote_data_dir}/pg_wal/temp_sysbkp_wal_{task_id}.zip"
+        unzip_cmd = f"sudo tee {remote_temp_zip} > /dev/null && sudo unzip -q -o {remote_temp_zip} -d {remote_wal_dir} && sudo rm -f {remote_temp_zip}"
+    elif is_tar_zst:
+        if remote_has_zstd is None:
+            remote_has_zstd = _check_remote_has_zstd(ssh)
+        if remote_has_zstd:
+            unzip_cmd = f"zstd -dc | sudo tar -xf - -C {shlex.quote(remote_wal_dir)}"
+        else:
+            local_decompress_zstd = True
+            unzip_cmd = f"sudo tar -xf - -C {shlex.quote(remote_wal_dir)}"
+    elif is_tar:
+        tar_flag = "xzf" if wal_lower.endswith('.gz') or wal_lower.endswith('.tgz') else "xf"
+        unzip_cmd = f"sudo tar -{tar_flag} - -C {remote_wal_dir}"
+    else:
+        unzip_cmd = f"sudo tee {remote_wal_dir}/{filename} > /dev/null"
+
+    stdin_wal, stdout_wal, stderr_wal = ssh.exec_command(unzip_cmd)
+    stderr_chunks = []
+
+    def _drain_remote_stderr():
+        try:
+            data = stderr_wal.read()
+            if data:
+                stderr_chunks.append(data.decode('utf-8', errors='ignore'))
+        except Exception:
+            pass
+
+    t_err = threading.Thread(target=_drain_remote_stderr, daemon=True)
+    t_err.start()
+
+    if local_decompress_zstd:
+        zstd_err = []
+        if shutil.which("zstd"):
+            zstd_proc = subprocess.Popen(
+                ["zstd", "-dc", "-T0", wal_file],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+
+            def _drain_local_zstd_err():
+                try:
+                    for raw in iter(zstd_proc.stderr.readline, b''):
+                        line = raw.decode('utf-8', errors='ignore').strip()
+                        if line and len(zstd_err) < 30:
+                            zstd_err.append(line)
+                except Exception:
+                    pass
+                finally:
+                    try:
+                        zstd_proc.stderr.close()
+                    except Exception:
+                        pass
+
+            t_zerr = threading.Thread(target=_drain_local_zstd_err, daemon=True)
+            t_zerr.start()
+            try:
+                while True:
+                    chunk = zstd_proc.stdout.read(4 * 1024 * 1024)
+                    if not chunk:
+                        break
+                    stdin_wal.channel.sendall(chunk)
+            finally:
+                try:
+                    zstd_proc.stdout.close()
+                except Exception:
+                    pass
+                stdin_wal.channel.shutdown_write()
+            zstd_rc = zstd_proc.wait()
+            t_zerr.join(timeout=5)
+            remote_rc = stdout_wal.channel.recv_exit_status()
+            t_err.join(timeout=5)
+            if zstd_rc != 0:
+                raise Exception(f"Erro ao descomprimir pacote WAL local ({filename}): {' | '.join(zstd_err[-3:]) or zstd_rc}")
+            if remote_rc != 0:
+                raise Exception(f"Erro ao extrair pacote de WAL ({filename}): {''.join(stderr_chunks)}")
+            return
+        else:
+            import zstandard
+            dctx = zstandard.ZstdDecompressor()
+            with open(wal_file, 'rb') as f_wal:
+                with dctx.stream_reader(f_wal) as reader:
+                    while True:
+                        chunk = reader.read(4 * 1024 * 1024)
+                        if not chunk:
+                            break
+                        stdin_wal.channel.sendall(chunk)
+            stdin_wal.channel.shutdown_write()
+    else:
+        with open(wal_file, 'rb') as f_wal:
+            while True:
+                chunk = f_wal.read(4 * 1024 * 1024)
+                if not chunk:
+                    break
+                stdin_wal.channel.sendall(chunk)
+        stdin_wal.channel.shutdown_write()
+
+    remote_rc = stdout_wal.channel.recv_exit_status()
+    t_err.join(timeout=5)
+    if remote_rc != 0:
+        raise Exception(f"Erro ao extrair pacote de WAL ({filename}): {''.join(stderr_chunks)}")
 
 
 def _extract_missing_preload_library(log_text):
@@ -2576,7 +2771,10 @@ def perform_restore(self, task_id, server_id, new_db_name, db_owner, backup_file
                         ssh.exec_command(f"sudo mkdir -p {remote_wal_dir} && sudo chown $USER {remote_wal_dir}")
                         
                         base_backup_dir = get_config('local_backup_path', '/app/backups')
-                        
+                        remote_has_zstd = _check_remote_has_zstd(ssh) if any(
+                            _is_tar_zst_filename(wb.filename) for wb in wal_backups
+                        ) else None
+
                         for w_idx, w_backup in enumerate(wal_backups, 1):
                             wal_file = os.path.join(base_backup_dir, w_backup.destination_path or '', w_backup.filename)
                             
@@ -2589,29 +2787,15 @@ def perform_restore(self, task_id, server_id, new_db_name, db_owner, backup_file
                                 continue
                                 
                             log_and_flush(f"Enviando pacote WAL {w_idx}/{len(wal_backups)} ({w_backup.filename})...")
-                            
-                            is_zip = wal_file.lower().endswith('.zip')
-                            is_tar = wal_file.lower().endswith(('.tar.gz', '.tgz', '.tar'))
-                            
-                            if is_zip:
-                                remote_temp_zip = f"{remote_data_dir}/pg_wal/temp_sysbkp_wal_{task_id}.zip"
-                                unzip_cmd = f"sudo tee {remote_temp_zip} > /dev/null && sudo unzip -q -o {remote_temp_zip} -d {remote_wal_dir} && sudo rm -f {remote_temp_zip}"
-                            elif is_tar:
-                                tar_flag = "xzf" if wal_file.lower().endswith('.gz') or wal_file.lower().endswith('.tgz') else "xf"
-                                unzip_cmd = f"sudo tar -{tar_flag} - -C {remote_wal_dir}"
-                            else:
-                                unzip_cmd = f"sudo tee {remote_wal_dir}/{w_backup.filename} > /dev/null"
-                            
-                            stdin_wal, stdout_wal, stderr_wal = ssh.exec_command(unzip_cmd)
-                            with open(wal_file, 'rb') as f_wal:
-                                while True:
-                                    chunk = f_wal.read(4 * 1024 * 1024)
-                                    if not chunk: break
-                                    stdin_wal.channel.sendall(chunk)
-                            stdin_wal.channel.shutdown_write()
-                            
-                            if stdout_wal.channel.recv_exit_status() != 0:
-                                raise Exception(f"Erro ao extrair pacote de WAL ({w_backup.filename}): {stderr_wal.read().decode()}")
+                            _stream_wal_package_to_ssh(
+                                ssh=ssh,
+                                wal_file=wal_file,
+                                filename=w_backup.filename,
+                                remote_data_dir=remote_data_dir,
+                                remote_wal_dir=remote_wal_dir,
+                                task_id=task_id,
+                                remote_has_zstd=remote_has_zstd,
+                            )
                                 
                         log_and_flush(f"Todos os pacotes WAL extraídos com sucesso em {remote_wal_dir}.", pct=80)
                         
@@ -3068,9 +3252,11 @@ def perform_restore(self, task_id, server_id, new_db_name, db_owner, backup_file
                         
                         log_and_flush(f"Extraindo arquivos de WAL ({wal_backup_obj.filename}) em {local_wal_dir}...")
                         
-                        if wal_file.endswith('.zip'):
+                        if wal_file.lower().endswith('.zip'):
                             with zipfile.ZipFile(wal_file, 'r') as zip_ref:
                                 zip_ref.extractall(local_wal_dir)
+                        elif _is_tar_zst_filename(wal_file):
+                            _extract_tar_zst_local(wal_file, local_wal_dir)
                         elif wal_file.lower().endswith(('.tar.gz', '.tgz', '.tar')):
                             with tarfile.open(wal_file, 'r') as tar_ref:
                                 tar_ref.extractall(local_wal_dir)

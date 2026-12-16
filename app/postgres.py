@@ -71,6 +71,267 @@ def _sanitize_wal_filenames(filenames):
     return [f for f in filenames if f and '/' not in f and '\\' not in f and f not in ('.', '..')]
 
 
+def _list_tar_zst_members(archive_path):
+    """Lista os nomes dos arquivos contidos em um pacote .tar.zst, validando sua integridade
+    end-to-end via pipe zstd -dc -T0 | tar -tf - com dreno dedicado de stderr.
+    """
+    zstd_proc = subprocess.Popen(
+        ["zstd", "-dc", "-T0", archive_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    tar_proc = subprocess.Popen(
+        ["tar", "-tf", "-"],
+        stdin=zstd_proc.stdout,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    zstd_proc.stdout.close()
+
+    zstd_err = []
+    tar_err = []
+    members = []
+
+    def drain_err(stream, dest):
+        try:
+            for raw in iter(stream.readline, b''):
+                line = raw.decode('utf-8', errors='ignore').strip()
+                if line and len(dest) < 50:
+                    dest.append(line)
+        except Exception:
+            pass
+        finally:
+            try:
+                stream.close()
+            except Exception:
+                pass
+
+    def read_members():
+        try:
+            for raw in iter(tar_proc.stdout.readline, b''):
+                name = raw.decode('utf-8', errors='ignore').strip()
+                if not name:
+                    continue
+                if name.startswith('./'):
+                    name = name[2:]
+                name = name.rstrip('/')
+                if name and name != '.':
+                    members.append(os.path.basename(name))
+        except Exception:
+            pass
+        finally:
+            try:
+                tar_proc.stdout.close()
+            except Exception:
+                pass
+
+    t_ze = threading.Thread(target=drain_err, args=(zstd_proc.stderr, zstd_err), daemon=True)
+    t_te = threading.Thread(target=drain_err, args=(tar_proc.stderr, tar_err), daemon=True)
+    t_out = threading.Thread(target=read_members, daemon=True)
+    t_ze.start()
+    t_te.start()
+    t_out.start()
+
+    tar_rc = tar_proc.wait()
+    zstd_rc = zstd_proc.wait()
+    t_out.join(timeout=5)
+    t_ze.join(timeout=5)
+    t_te.join(timeout=5)
+
+    if tar_rc != 0 or zstd_rc != 0:
+        err_msg = " | ".join((zstd_err + tar_err)[-4:]) or f"zstd_rc={zstd_rc}, tar_rc={tar_rc}"
+        raise RuntimeError(f"Falha na verificação de integridade do pacote .tar.zst: {err_msg}")
+
+    return members
+
+
+def _collect_wals_via_native_ssh_tar_zst(server, remote_wal_path, files_to_download, backup_filepath, log_callback, compression_level=3):
+    """Transfere arquivos WAL em fluxo único OpenSSH + tar e compacta em tempo real (inline)
+    com zstd multi-thread (-T0), gravando diretamente um arquivo .tar.zst sem manter os WALs
+    crus no disco local e sem etapa posterior de compactação ZIP single-thread.
+
+    Retorna:
+      - list[str]: nomes efetivamente arquivados e verificados dentro do .tar.zst (em ordem original);
+      - None: se o transporte nativo ou zstd não estiver disponível, ou se falhar no início (<=64 MB),
+              sinalizando ao chamador para tentar fallback.
+    Lança Exception em caso de quebra de stream após volume relevante (>64 MB) ou falha de verificação.
+    """
+    if not shutil.which("tar") or not shutil.which("zstd"):
+        return None
+
+    ssh_cmd, native_env, temp_key_file = _build_native_ssh_cmd(server)
+    if not ssh_cmd:
+        return None
+
+    archive_name = f"{os.path.basename(backup_filepath)}.tar.zst"
+    archive_path = os.path.join(backup_filepath, archive_name)
+    ssh_proc = None
+    zstd_proc = None
+
+    try:
+        os.makedirs(backup_filepath, exist_ok=True)
+        safe_files = _sanitize_wal_filenames(files_to_download)
+        if not safe_files:
+            return []
+
+        if os.path.isfile(archive_path):
+            try:
+                os.remove(archive_path)
+            except OSError:
+                pass
+
+        log_callback(
+            f"Transferindo e compactando {len(safe_files)} arquivo(s) WAL via OpenSSH nativo + "
+            f"ZSTD inline (-T0 -{int(compression_level)})..."
+        )
+        remote_cmd = f"tar -C {shlex.quote(remote_wal_path)} -cf - --ignore-failed-read --null -T -"
+
+        t_start = time.time()
+        ssh_proc = subprocess.Popen(
+            ssh_cmd + [remote_cmd],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=native_env,
+        )
+        zstd_proc = subprocess.Popen(
+            ["zstd", "-T0", f"-{int(compression_level)}", "-f", "-q", "-o", archive_path],
+            stdin=ssh_proc.stdout,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        # Fecha stdout no processo pai para propagação correta de SIGPIPE caso zstd encerre antes
+        ssh_proc.stdout.close()
+
+        ssh_stderr_lines = []
+        zstd_stderr_lines = []
+        stop_monitor = threading.Event()
+
+        def drain_stream(stream, target_list, max_lines=50):
+            try:
+                for raw in iter(stream.readline, b''):
+                    line = raw.decode('utf-8', errors='ignore').strip()
+                    if line and len(target_list) < max_lines:
+                        target_list.append(line)
+            except Exception:
+                pass
+            finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+        def feed_filenames():
+            try:
+                payload = b'\x00'.join(f.encode('utf-8') for f in safe_files)
+                chunk_size = 65536
+                for i in range(0, len(payload), chunk_size):
+                    ssh_proc.stdin.write(payload[i:i + chunk_size])
+                ssh_proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                try:
+                    ssh_proc.stdin.close()
+                except Exception:
+                    pass
+
+        def monitor_progress():
+            total_expected = len(safe_files)
+            while not stop_monitor.wait(30):
+                try:
+                    cur_bytes = os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0
+                    elapsed = max(time.time() - t_start, 1.0)
+                    gb = cur_bytes / (1024 ** 3)
+                    mb_s = (cur_bytes / (1024 ** 2)) / elapsed
+                    log_callback(
+                        f"[COLETA WAL STREAM ZSTD] {gb:.2f} GB gravados (comprimidos) | "
+                        f"{mb_s:.1f} MB/s | lote de {total_expected} arquivo(s)"
+                    )
+                except Exception:
+                    pass
+
+        t_ssh_err = threading.Thread(target=drain_stream, args=(ssh_proc.stderr, ssh_stderr_lines), daemon=True)
+        t_zstd_err = threading.Thread(target=drain_stream, args=(zstd_proc.stderr, zstd_stderr_lines), daemon=True)
+        t_writer = threading.Thread(target=feed_filenames, daemon=True)
+        t_mon = threading.Thread(target=monitor_progress, daemon=True)
+
+        t_ssh_err.start()
+        t_zstd_err.start()
+        t_writer.start()
+        t_mon.start()
+
+        zstd_rc = zstd_proc.wait()
+        ssh_rc = ssh_proc.wait()
+        stop_monitor.set()
+        t_writer.join(timeout=5)
+        t_ssh_err.join(timeout=5)
+        t_zstd_err.join(timeout=5)
+        t_mon.join(timeout=2)
+
+        elapsed = max(time.time() - t_start, 0.01)
+        written_bytes = os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0
+
+        # GNU tar retorna 0 (sucesso total) ou 1 (aviso de arquivo rotacionado/removido durante leitura)
+        if zstd_rc == 0 and ssh_rc in (0, 1) and written_bytes > 0:
+            members = _list_tar_zst_members(archive_path)
+            members_set = set(members)
+            collected = [f for f in safe_files if f in members_set]
+            if not collected:
+                try:
+                    os.remove(archive_path)
+                except OSError:
+                    pass
+                raise Exception("Pacote WAL .tar.zst gerado sem arquivos válidos após verificação de integridade.")
+
+            missing_count = len(safe_files) - len(collected)
+            comp_mb = written_bytes / (1024 ** 2)
+            comp_str = f"{comp_mb / 1024:.2f} GB" if comp_mb >= 1024 else f"{comp_mb:.2f} MB"
+            raw_est_gb = (len(collected) * 16.0) / 1024.0
+            raw_mb_s = (len(collected) * 16.0) / elapsed
+            log_callback(
+                f"Coleta + compactação WAL ZSTD inline concluída e verificada: {len(collected)}/{len(safe_files)} "
+                f"arquivo(s) (~{raw_est_gb:.2f} GB crus -> {comp_str} em .tar.zst) em {elapsed:.1f}s ({raw_mb_s:.1f} MB/s efetivos)."
+            )
+            if missing_count > 0:
+                log_callback(
+                    f"Aviso: {missing_count} arquivo(s) não estavam mais presentes na origem durante a leitura (rotacionados/removidos)."
+                )
+            return collected
+
+        err_summary = " | ".join((ssh_stderr_lines + zstd_stderr_lines)[-4:]) or f"ssh_rc={ssh_rc}, zstd_rc={zstd_rc}"
+        if os.path.isfile(archive_path):
+            try:
+                os.remove(archive_path)
+            except OSError:
+                pass
+
+        if written_bytes <= 64 * 1024 * 1024:
+            log_callback(f"Aviso OpenSSH WAL ZSTD stream ({err_summary}). Alternando para fallback...")
+            return None
+
+        raise Exception(f"Falha no stream OpenSSH+ZSTD de WAL após {written_bytes / (1024 ** 2):.1f} MB: {err_summary}")
+    except Exception:
+        for proc in (zstd_proc, ssh_proc):
+            if proc and proc.poll() is None:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        if os.path.isfile(archive_path):
+            try:
+                os.remove(archive_path)
+            except OSError:
+                pass
+        raise
+    finally:
+        if temp_key_file and os.path.exists(temp_key_file):
+            try:
+                os.remove(temp_key_file)
+            except Exception:
+                pass
+
+
 def _collect_wals_via_native_ssh_tar(server, remote_wal_path, files_to_download, backup_filepath, log_callback):
     """Transfere arquivos WAL em fluxo único OpenSSH + tar (AES-NI), evitando milhares de
     round-trips SFTP em Python puro.
@@ -705,6 +966,26 @@ class PostgresBackupStrategy(BackupStrategy):
                     else:
                         wal_to_collect = wal_candidates
 
+                    # Limite seguro de lote por execução (evita monolitos de centenas de GB após janelas/pausas longas)
+                    raw_batch_limit = get_config('wal_max_files_per_batch', '') or os.environ.get('WAL_MAX_FILES_PER_BATCH', '2000')
+                    try:
+                        max_wal_batch = int(str(raw_batch_limit).strip())
+                    except (TypeError, ValueError):
+                        max_wal_batch = 2000
+
+                    total_pending_wals = len(wal_to_collect)
+                    has_remaining_backlog = False
+                    if max_wal_batch > 0 and total_pending_wals > max_wal_batch:
+                        remaining_wals = total_pending_wals - max_wal_batch
+                        batch_gb = (max_wal_batch * 16.0) / 1024.0
+                        log_callback(
+                            f"Lote WAL limitado a {max_wal_batch}/{total_pending_wals} arquivo(s) (~{batch_gb:.2f} GB) "
+                            f"nesta execução para evitar sobrecarga de disco/tempo. Restam {remaining_wals} arquivo(s) "
+                            f"na origem que serão drenados automaticamente nas próximas rodadas."
+                        )
+                        wal_to_collect = wal_to_collect[:max_wal_batch]
+                        has_remaining_backlog = True
+
                     # Valida continuidade da sequência antes de baixar
                     gaps = []
                     from app.utils import get_next_wal_filename
@@ -726,13 +1007,31 @@ class PostgresBackupStrategy(BackupStrategy):
                     # Coleta os WALs novos + arquivos de histórico de timeline
                     files_to_download = wal_to_collect + history_files
                     collected_via_native = None
-                    if len(files_to_download) >= 5:
-                        # Fecha a sessão SFTP ociosa antes de abrir o stream OpenSSH nativo
+                    use_zstd_inline = (compression != 'none' and bool(shutil.which("zstd")) and bool(shutil.which("tar")))
+
+                    if use_zstd_inline and len(files_to_download) >= 1:
+                        # Fecha a sessão SFTP ociosa antes de abrir o stream OpenSSH+ZSTD nativo
                         try:
                             sftp.close()
                         except Exception:
                             pass
                         sftp = None
+                        collected_via_native = _collect_wals_via_native_ssh_tar_zst(
+                            server,
+                            remote_wal_path,
+                            files_to_download,
+                            backup_filepath,
+                            log_callback,
+                        )
+
+                    if collected_via_native is None and len(files_to_download) >= 5:
+                        # Fallback OpenSSH tar cru (caso zstd não esteja disponível no worker)
+                        if sftp is not None:
+                            try:
+                                sftp.close()
+                            except Exception:
+                                pass
+                            sftp = None
                         collected_via_native = _collect_wals_via_native_ssh_tar(
                             server,
                             remote_wal_path,
@@ -742,7 +1041,11 @@ class PostgresBackupStrategy(BackupStrategy):
                         )
 
                     if collected_via_native is not None:
-                        self.collected_wal_files = collected_via_native
+                        if has_remaining_backlog:
+                            # Mantém arquivos .history na origem enquanto houver backlog pendente de WALs
+                            self.collected_wal_files = [f for f in collected_via_native if not f.endswith('.history')]
+                        else:
+                            self.collected_wal_files = collected_via_native
                     else:
                         # Fallback SFTP (ou lote pequeno < 5 arquivos)
                         if sftp is None:
@@ -764,7 +1067,8 @@ class PostgresBackupStrategy(BackupStrategy):
                                 continue
                             try:
                                 sftp.get(remote_file, local_file)
-                                self.collected_wal_files.append(f)
+                                if not (has_remaining_backlog and f.endswith('.history')):
+                                    self.collected_wal_files.append(f)
                                 if verbose_per_file:
                                     log_callback(f"Coletado: {f}")
                                 elif idx % 200 == 0 or idx == len(files_to_download):

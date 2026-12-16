@@ -449,6 +449,134 @@ def compress_directory_with_logging(source_dir, output_zip_base, log_callback, h
         hb_thread.join(timeout=2)
 
 
+def compress_directory_tar_zst_with_logging(source_dir, output_tar_zst_path, log_callback, heartbeat_interval=30, compression_level=3):
+    """
+    Compacta um diretório em formato .tar.zst usando tar + zstd multi-thread (-T0),
+    com dreno dedicado de stderr, heartbeat periódico e estatísticas de duração/tamanho final.
+    """
+    start_time = time.time()
+    total_bytes = 0
+    file_count = 0
+
+    for root, _, files in os.walk(source_dir):
+        for f in files:
+            file_count += 1
+            fp = os.path.join(root, f)
+            if not os.path.islink(fp):
+                try:
+                    total_bytes += os.path.getsize(fp)
+                except Exception:
+                    pass
+
+    size_mb = total_bytes / (1024 * 1024)
+    size_str = f"{size_mb / 1024:.2f} GB" if size_mb >= 1024 else f"{size_mb:.2f} MB"
+
+    log_callback(
+        f"Iniciando compactação TAR+ZSTD multi-thread (-T0 -{compression_level}) do diretório "
+        f"'{os.path.basename(source_dir)}' ({file_count} arquivos, {size_str})..."
+    )
+
+    stop_heartbeat = threading.Event()
+
+    def heartbeat():
+        while not stop_heartbeat.wait(heartbeat_interval):
+            elapsed = int(time.time() - start_time)
+            mins, secs = divmod(elapsed, 60)
+            hrs, mins = divmod(mins, 60)
+            time_str = f"{hrs:02d}:{mins:02d}:{secs:02d}" if hrs else f"{mins:02d}:{secs:02d}"
+            cur_mb = 0.0
+            try:
+                if os.path.exists(output_tar_zst_path):
+                    cur_mb = os.path.getsize(output_tar_zst_path) / (1024 * 1024)
+            except OSError:
+                pass
+            cur_str = f"{cur_mb / 1024:.2f} GB" if cur_mb >= 1024 else f"{cur_mb:.1f} MB"
+            log_callback(f"[COMPACTAÇÃO ZSTD EM ANDAMENTO] Tempo decorrido: {time_str} | Gravado: {cur_str}...")
+
+    hb_thread = threading.Thread(target=heartbeat, daemon=True)
+    hb_thread.start()
+
+    tar_proc = None
+    zstd_proc = None
+    try:
+        tar_proc = subprocess.Popen(
+            ["tar", "-C", source_dir, "-cf", "-", "."],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        zstd_proc = subprocess.Popen(
+            ["zstd", "-T0", f"-{int(compression_level)}", "-f", "-q", "-o", output_tar_zst_path],
+            stdin=tar_proc.stdout,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        # Fecha stdout de tar no processo pai para propagação correta de SIGPIPE
+        tar_proc.stdout.close()
+
+        tar_err_lines = []
+        zstd_err_lines = []
+
+        def drain_err(stream, dest):
+            try:
+                for raw in iter(stream.readline, b''):
+                    line = raw.decode('utf-8', errors='ignore').strip()
+                    if line and len(dest) < 50:
+                        dest.append(line)
+            except Exception:
+                pass
+            finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+        t_tar = threading.Thread(target=drain_err, args=(tar_proc.stderr, tar_err_lines), daemon=True)
+        t_zstd = threading.Thread(target=drain_err, args=(zstd_proc.stderr, zstd_err_lines), daemon=True)
+        t_tar.start()
+        t_zstd.start()
+
+        zstd_rc = zstd_proc.wait()
+        tar_rc = tar_proc.wait()
+        t_tar.join(timeout=5)
+        t_zstd.join(timeout=5)
+
+        if tar_rc != 0 or zstd_rc != 0 or not os.path.isfile(output_tar_zst_path):
+            err_msg = " | ".join((tar_err_lines + zstd_err_lines)[-4:]) or f"tar_rc={tar_rc}, zstd_rc={zstd_rc}"
+            raise RuntimeError(f"Falha na compactação TAR+ZSTD: {err_msg}")
+
+        elapsed = max(time.time() - start_time, 0.01)
+        mins, secs = divmod(int(elapsed), 60)
+        hrs, mins = divmod(mins, 60)
+        dur_str = f"{hrs}h {mins}m {secs}s" if hrs else (f"{mins}m {secs}s" if mins else f"{secs}s")
+
+        compressed_size_mb = os.path.getsize(output_tar_zst_path) / (1024 * 1024)
+        c_size_str = f"{compressed_size_mb / 1024:.2f} GB" if compressed_size_mb >= 1024 else f"{compressed_size_mb:.2f} MB"
+        raw_mb_s = size_mb / elapsed if size_mb > 0 else 0.0
+        log_callback(
+            f"Compactação TAR+ZSTD concluída com sucesso em {dur_str} ({raw_mb_s:.1f} MB/s). "
+            f"Arquivo gerado: {os.path.basename(output_tar_zst_path)} ({c_size_str})."
+        )
+        return output_tar_zst_path
+    except Exception as e:
+        elapsed = time.time() - start_time
+        for proc in (zstd_proc, tar_proc):
+            if proc and proc.poll() is None:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        if os.path.isfile(output_tar_zst_path):
+            try:
+                os.remove(output_tar_zst_path)
+            except OSError:
+                pass
+        log_callback(f"ERRO durante a compactação TAR+ZSTD (tempo decorrido: {int(elapsed)}s): {e}")
+        raise
+    finally:
+        stop_heartbeat.set()
+        hb_thread.join(timeout=2)
+
+
 def validate_restored_database(host, port, username, dbname, password, log_callback=None):
     """
     Executa Smoke Test de validação pós-restore no PostgreSQL:
@@ -505,4 +633,4 @@ def validate_restored_database(host, port, username, dbname, password, log_callb
         log_callback(f"ERRO DE VALIDAÇÃO: {err_msg}")
         raise RuntimeError(err_msg)
 
-
+

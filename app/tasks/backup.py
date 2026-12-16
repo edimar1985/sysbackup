@@ -622,6 +622,13 @@ def perform_backup(self, task_id, server_id, db_name, backup_destination_path, s
                 items = os.listdir(backup_filepath)
                 # Otimização: Se for arquivo único do SQL Server (.bak), pula o ZIP
                 is_sqlserver_bak = (len(items) == 1 and os.path.isfile(os.path.join(backup_filepath, items[0])) and items[0].lower().endswith('.bak'))
+                # Otimização WAL ZSTD inline: pacote .tar.zst já gerado durante o stream OpenSSH
+                is_prebuilt_wal_zst = (
+                    mode == 'wal'
+                    and len(items) == 1
+                    and os.path.isfile(os.path.join(backup_filepath, items[0]))
+                    and items[0].lower().endswith(('.tar.zst', '.tar.zstd'))
+                )
                 if is_sqlserver_bak:
                     single_file = items[0]
                     log_and_flush(f"Arquivo SQL Server detectado ({single_file}). Mantendo arquivo nativo .bak.")
@@ -629,6 +636,20 @@ def perform_backup(self, task_id, server_id, db_name, backup_destination_path, s
                     shutil.move(os.path.join(backup_filepath, single_file), final_upload_path)
                     shutil.rmtree(backup_filepath)
                     final_upload_filename = single_file
+                elif is_prebuilt_wal_zst:
+                    single_file = items[0]
+                    log_and_flush(f"Pacote WAL ZSTD já gerado via stream inline ({single_file}). Pulando compactação ZIP.")
+                    final_upload_path = os.path.join(backup_dir, single_file)
+                    shutil.move(os.path.join(backup_filepath, single_file), final_upload_path)
+                    shutil.rmtree(backup_filepath)
+                    final_upload_filename = single_file
+                elif mode == 'wal' and len(items) > 0 and compression != 'none' and shutil.which('zstd') and shutil.which('tar'):
+                    from app.utils import compress_directory_tar_zst_with_logging
+                    tar_zst_path = os.path.join(backup_dir, f"{new_backup.filename}.tar.zst")
+                    compress_directory_tar_zst_with_logging(backup_filepath, tar_zst_path, log_and_flush)
+                    final_upload_path = tar_zst_path
+                    final_upload_filename = f"{new_backup.filename}.tar.zst"
+                    shutil.rmtree(backup_filepath)
                 else:
                     zip_base_path = os.path.join(backup_dir, new_backup.filename)
                     zip_filepath = compress_directory_with_logging(backup_filepath, zip_base_path, log_and_flush)

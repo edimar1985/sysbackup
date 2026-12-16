@@ -757,6 +757,8 @@ def perform_backup(self, task_id, server_id, db_name, backup_destination_path, s
 
         new_backup.status = 'Success'
         new_backup.percentage = 100
+        new_backup.finished_at = dt.utcnow()
+        db.session.commit()
         update_log(task_id, 'Backup concluído com sucesso!')
         log_and_flush("\n--- FINALIZAÇÃO ---")
         log_and_flush("Backup concluído com sucesso.")
@@ -769,6 +771,59 @@ def perform_backup(self, task_id, server_id, db_name, backup_destination_path, s
 
         if schedule_id:
             cleanup_old_backups(schedule_id)
+
+        # --- AUTO-ENCADEAMENTO IMEDIATO DE BACKLOG WAL ---
+        # Quando o lote WAL concluiu com sucesso, limpou os arquivos coletados na origem e ainda há
+        # backlog pendente, dispara imediatamente o próximo lote sem aguardar os 10 min do scheduler.
+        if (
+            mode == 'wal'
+            and not server.use_agent
+            and 'strategy' in locals()
+            and getattr(strategy, 'has_remaining_wal_backlog', False)
+            and getattr(strategy, 'collected_wal_files', None)
+        ):
+            try:
+                should_chain = True
+                next_dest_path = backup_dir
+                if schedule_id:
+                    from app.models import Schedule
+                    sched_obj = Schedule.query.get(schedule_id)
+                    if sched_obj and not sched_obj.is_active:
+                        should_chain = False
+                        log_and_flush("Agendamento WAL desativado; interrompendo drenagem automática de backlog.")
+                    elif sched_obj:
+                        from app.utils import get_local_datetime
+                        local_now = get_local_datetime(dt.utcnow()) or dt.now()
+                        next_dest_path = os.path.join(local_now.strftime('%Y%m%d'), sched_obj.name.replace(' ', '_'))
+
+                if should_chain:
+                    remaining_cnt = getattr(strategy, 'remaining_wal_backlog_count', 0)
+                    from app.services.backup import run_backup_task
+                    chained_bkp = run_backup_task(
+                        current_app._get_current_object(),
+                        server.id,
+                        db_name,
+                        backup_destination_path=next_dest_path,
+                        parallelism=parallelism,
+                        schedule_id=schedule_id,
+                        cloud_storage_id=cloud_storage_id,
+                        encryption_enabled=encryption_enabled,
+                        mode='wal',
+                        compression=compression,
+                        backup_type=backup_type or new_backup.backup_type,
+                    )
+                    if chained_bkp:
+                        log_and_flush(
+                            f"Backlog WAL restante (~{remaining_cnt} arquivo(s)). "
+                            f"Próximo lote enfileirado imediatamente (Backup ID: {chained_bkp.id}, Task: {chained_bkp.task_id})."
+                        )
+                    else:
+                        log_and_flush(
+                            f"Backlog WAL restante (~{remaining_cnt} arquivo(s)), mas disparo imediato foi pausado "
+                            f"pela trava de concorrência (ex: backup físico ou outro WAL já ativo)."
+                        )
+            except Exception as chain_err:
+                log_and_flush(f"Aviso: Falha ao auto-encadear próximo lote de WAL (será retomado no próximo ciclo): {chain_err}")
 
     except Retry as retry_err:
         if task_lock:

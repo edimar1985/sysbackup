@@ -150,7 +150,7 @@ class TestWalZstdOptimization(unittest.TestCase):
             fake_ssh_proc = MagicMock()
             fake_ssh_proc.stdin = io.BytesIO()
             fake_ssh_proc.stdout = MagicMock()
-            fake_ssh_proc.stderr = io.BytesIO(b"")
+            fake_ssh_proc.stderr = io.BytesIO(b"0000000100000FEC000000E6\n0000000100000FEC000000E7\n")
             fake_ssh_proc.wait.return_value = 0
             fake_ssh_proc.poll.return_value = 0
 
@@ -180,6 +180,8 @@ class TestWalZstdOptimization(unittest.TestCase):
             self.assertEqual(collected, files)
             self.assertTrue(os.path.isfile(archive_path))
             mock_list.assert_called_once_with(archive_path)
+            ssh_remote_cmd = mock_popen.call_args_list[0][0][0][-1]
+            self.assertIn("-cvf -", ssh_remote_cmd)
             zstd_cmd = mock_popen.call_args_list[1][0][0]
             self.assertEqual(zstd_cmd[:4], ["zstd", "-T0", "-3", "-f"])
             self.assertTrue(any("ZSTD inline concluída e verificada" in m for m in logs))
@@ -271,6 +273,8 @@ class TestWalZstdOptimization(unittest.TestCase):
         self.assertEqual(captured_downloads, wals[:3] + ["00000002.history"])
         # Como ainda existe backlog (7 WALs restantes), .history NÃO deve ser removido da origem
         self.assertEqual(strategy.collected_wal_files, wals[:3])
+        self.assertTrue(strategy.has_remaining_wal_backlog)
+        self.assertEqual(strategy.remaining_wal_backlog_count, 7)
         self.assertTrue(any("Lote WAL limitado a 3/10" in m for m in logs))
 
     def test_compress_directory_tar_zst_with_logging_invokes_tar_and_zstd_t0(self):

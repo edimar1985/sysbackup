@@ -184,7 +184,8 @@ def _collect_wals_via_native_ssh_tar_zst(server, remote_wal_path, files_to_downl
             f"Transferindo e compactando {len(safe_files)} arquivo(s) WAL via OpenSSH nativo + "
             f"ZSTD inline (-T0 -{int(compression_level)})..."
         )
-        remote_cmd = f"tar -C {shlex.quote(remote_wal_path)} -cf - --ignore-failed-read --null -T -"
+        # -v em tar -cvf - escreve os nomes dos arquivos em stderr (nunca em stdout), permitindo progresso real por arquivo
+        remote_cmd = f"tar -C {shlex.quote(remote_wal_path)} -cvf - --ignore-failed-read --null -T -"
 
         t_start = time.time()
         ssh_proc = subprocess.Popen(
@@ -205,7 +206,32 @@ def _collect_wals_via_native_ssh_tar_zst(server, remote_wal_path, files_to_downl
 
         ssh_stderr_lines = []
         zstd_stderr_lines = []
+        safe_files_set = set(safe_files)
+        progress_lock = threading.Lock()
+        stream_progress = {"count": 0, "last_file": None}
         stop_monitor = threading.Event()
+
+        def drain_ssh_stderr(stream, target_list, max_lines=50):
+            try:
+                for raw in iter(stream.readline, b''):
+                    line = raw.decode('utf-8', errors='ignore').strip()
+                    if not line:
+                        continue
+                    norm_name = line[2:] if line.startswith('./') else line
+                    base_name = os.path.basename(norm_name)
+                    if base_name in safe_files_set:
+                        with progress_lock:
+                            stream_progress["count"] += 1
+                            stream_progress["last_file"] = base_name
+                    elif len(target_list) < max_lines:
+                        target_list.append(line)
+            except Exception:
+                pass
+            finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
 
         def drain_stream(stream, target_list, max_lines=50):
             try:
@@ -238,20 +264,30 @@ def _collect_wals_via_native_ssh_tar_zst(server, remote_wal_path, files_to_downl
 
         def monitor_progress():
             total_expected = len(safe_files)
-            while not stop_monitor.wait(30):
+            while not stop_monitor.wait(15):
                 try:
                     cur_bytes = os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0
                     elapsed = max(time.time() - t_start, 1.0)
                     gb = cur_bytes / (1024 ** 3)
                     mb_s = (cur_bytes / (1024 ** 2)) / elapsed
-                    log_callback(
-                        f"[COLETA WAL STREAM ZSTD] {gb:.2f} GB gravados (comprimidos) | "
-                        f"{mb_s:.1f} MB/s | lote de {total_expected} arquivo(s)"
-                    )
+                    with progress_lock:
+                        copied_count = stream_progress["count"]
+                        last_file = stream_progress["last_file"]
+                    if copied_count > 0 and last_file:
+                        pct = int(min(100, (copied_count / total_expected) * 100)) if total_expected > 0 else 0
+                        log_callback(
+                            f"[COLETA WAL STREAM ZSTD] {copied_count}/{total_expected} arquivo(s) ({pct}%) | "
+                            f"{gb:.2f} GB comprimidos | {mb_s:.1f} MB/s | atual: {last_file}"
+                        )
+                    else:
+                        log_callback(
+                            f"[COLETA WAL STREAM ZSTD] {gb:.2f} GB gravados (comprimidos) | "
+                            f"{mb_s:.1f} MB/s | lote de {total_expected} arquivo(s)"
+                        )
                 except Exception:
                     pass
 
-        t_ssh_err = threading.Thread(target=drain_stream, args=(ssh_proc.stderr, ssh_stderr_lines), daemon=True)
+        t_ssh_err = threading.Thread(target=drain_ssh_stderr, args=(ssh_proc.stderr, ssh_stderr_lines), daemon=True)
         t_zstd_err = threading.Thread(target=drain_stream, args=(zstd_proc.stderr, zstd_stderr_lines), daemon=True)
         t_writer = threading.Thread(target=feed_filenames, daemon=True)
         t_mon = threading.Thread(target=monitor_progress, daemon=True)
@@ -975,16 +1011,20 @@ class PostgresBackupStrategy(BackupStrategy):
 
                     total_pending_wals = len(wal_to_collect)
                     has_remaining_backlog = False
+                    self.has_remaining_wal_backlog = False
+                    self.remaining_wal_backlog_count = 0
                     if max_wal_batch > 0 and total_pending_wals > max_wal_batch:
                         remaining_wals = total_pending_wals - max_wal_batch
                         batch_gb = (max_wal_batch * 16.0) / 1024.0
                         log_callback(
                             f"Lote WAL limitado a {max_wal_batch}/{total_pending_wals} arquivo(s) (~{batch_gb:.2f} GB) "
                             f"nesta execução para evitar sobrecarga de disco/tempo. Restam {remaining_wals} arquivo(s) "
-                            f"na origem que serão drenados automaticamente nas próximas rodadas."
+                            f"na origem que serão drenados automaticamente em sequência."
                         )
                         wal_to_collect = wal_to_collect[:max_wal_batch]
                         has_remaining_backlog = True
+                        self.has_remaining_wal_backlog = True
+                        self.remaining_wal_backlog_count = remaining_wals
 
                     # Valida continuidade da sequência antes de baixar
                     gaps = []

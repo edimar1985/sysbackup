@@ -7,6 +7,68 @@ from app.config_utils import save_config, save_configs, get_config
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
 
+WORKER_QUEUES = ('queue_logical', 'queue_physical', 'queue_maintenance')
+_CELERY_CONTROL_CLIENT = None
+
+
+def _get_celery_control_app():
+    """Retorna cliente Celery leve conectado ao Redis para controle/inspeção
+    sem importar app.celery_app (que re-executaria create_app() dentro do request web)."""
+    global _CELERY_CONTROL_CLIENT
+    if _CELERY_CONTROL_CLIENT is None:
+        from celery import Celery
+        broker_url = (
+            os.environ.get('CELERY_BROKER_URL')
+            or os.environ.get('BROKER_URL')
+            or 'redis://sis_bkprest_redis:6379/0'
+        )
+        backend_url = os.environ.get('CELERY_RESULT_BACKEND') or broker_url
+        _CELERY_CONTROL_CLIENT = Celery(
+            'sysbkpmanager_admin_control',
+            broker=broker_url,
+            backend=backend_url,
+        )
+    return _CELERY_CONTROL_CLIENT
+
+
+def _fetch_workers_from_flower(timeout=3.0):
+    """Fallback de leitura via Flower API caso o broadcast Celery inspect expire."""
+    import json
+    import urllib.request
+
+    candidates = ['http://sis_bkprest_flower:5555']
+    try:
+        cfg_flower = (get_config('flower_url', '') or '').strip().rstrip('/')
+        if cfg_flower and cfg_flower not in candidates:
+            candidates.append(cfg_flower)
+    except Exception:
+        pass
+
+    for base_url in candidates:
+        try:
+            url = f"{base_url}/api/workers?refresh=1"
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
+                raw = json.loads(resp.read().decode('utf-8', errors='replace'))
+            if not isinstance(raw, dict) or not raw:
+                continue
+            stats_map = {}
+            active_map = {}
+            queues_map = {}
+            for wname, wdata in raw.items():
+                if not isinstance(wdata, dict):
+                    continue
+                # Ignora workers antigos já offline em cache do Flower (status False)
+                if wdata.get('status') is False:
+                    continue
+                stats_map[wname] = wdata.get('stats') or {}
+                active_map[wname] = wdata.get('active') or []
+                queues_map[wname] = wdata.get('active_queues') or []
+            if stats_map:
+                return stats_map, active_map, queues_map
+        except Exception:
+            continue
+    return {}, {}, {}
+
 
 def _safe_int(value, default):
     try:
@@ -27,24 +89,38 @@ def _extract_task_label(task_dict):
 
 def get_celery_workers_overview(timeout=2.0):
     """Retorna visão detalhada de todos os workers Celery ativos para balanceamento e drenagem."""
+    stats_map = {}
+    active_map = {}
+    queues_map = {}
+
     try:
-        from app.celery_app import celery
-        insp = celery.control.inspect(timeout=timeout)
+        celery_ctrl = _get_celery_control_app()
+        insp = celery_ctrl.control.inspect(timeout=timeout)
         stats_map = insp.stats() or {}
-        if not stats_map:
-            return {
-                'available': False,
-                'worker_count': 0,
-                'active_worker_count': 0,
-                'draining_worker_count': 0,
-                'total_processes': 0,
-                'total_active_tasks': 0,
-                'workers': [],
-            }
+        if stats_map:
+            active_map = insp.active() or {}
+            queues_map = insp.active_queues() or {}
+    except Exception as e:
+        try:
+            current_app.logger.warning(f"Falha ao inspecionar workers Celery via Redis: {e}")
+        except Exception:
+            pass
 
-        active_map = insp.active() or {}
-        queues_map = insp.active_queues() or {}
+    if not stats_map:
+        stats_map, active_map, queues_map = _fetch_workers_from_flower(timeout=max(2.0, float(timeout)))
 
+    if not stats_map:
+        return {
+            'available': False,
+            'worker_count': 0,
+            'active_worker_count': 0,
+            'draining_worker_count': 0,
+            'total_processes': 0,
+            'total_active_tasks': 0,
+            'workers': [],
+        }
+
+    try:
         workers = []
         total_processes = 0
         total_active_tasks = 0
@@ -137,11 +213,11 @@ def drain_celery_worker(worker_name, queues=None, force=False, timeout=2.0):
             ),
         }
 
-    from app.celery_app import celery, WORKER_QUEUES
+    celery_ctrl = _get_celery_control_app()
     queues_to_cancel = list(queues) if queues else (target['queues'] or list(WORKER_QUEUES))
     try:
         for q in queues_to_cancel:
-            celery.control.cancel_consumer(q, destination=[worker_name])
+            celery_ctrl.control.cancel_consumer(q, destination=[worker_name])
         return {
             'ok': True,
             'worker': worker_name,
@@ -161,11 +237,11 @@ def resume_celery_worker(worker_name, queues=None):
     if not worker_name:
         return {'ok': False, 'message': 'Nome do worker não informado.'}
 
-    from app.celery_app import celery, WORKER_QUEUES
+    celery_ctrl = _get_celery_control_app()
     queues_to_add = list(queues) if queues else list(WORKER_QUEUES)
     try:
         for q in queues_to_add:
-            celery.control.add_consumer(q, destination=[worker_name])
+            celery_ctrl.control.add_consumer(q, destination=[worker_name])
         return {
             'ok': True,
             'worker': worker_name,
@@ -179,8 +255,10 @@ def resume_celery_worker(worker_name, queues=None):
 def get_celery_pool_status(timeout=1.5):
     """Consulta os workers Celery ativos e retorna contagem real de processos no pool."""
     try:
-        from app.celery_app import celery
-        stats = celery.control.inspect(timeout=timeout).stats() or {}
+        celery_ctrl = _get_celery_control_app()
+        stats = celery_ctrl.control.inspect(timeout=timeout).stats() or {}
+        if not stats:
+            stats, _, _ = _fetch_workers_from_flower(timeout=max(2.0, float(timeout)))
         workers = []
         total_processes = 0
         for worker_name in sorted(stats.keys()):
@@ -219,10 +297,10 @@ def sync_celery_worker_pool(desired_total, max_cap=64, timeout=2.0):
     delta = target - current_total
     workers = status['workers']
     try:
-        from app.celery_app import celery
+        celery_ctrl = _get_celery_control_app()
         if len(workers) == 1:
             primary_worker = workers[0]['name']
-            celery.control.pool_grow(n=delta, destination=[primary_worker])
+            celery_ctrl.control.pool_grow(n=delta, destination=[primary_worker])
             grown_workers = [primary_worker]
         else:
             # Distribui o crescimento igualmente entre os workers do pool balanceado
@@ -231,7 +309,7 @@ def sync_celery_worker_pool(desired_total, max_cap=64, timeout=2.0):
             for idx, w in enumerate(workers):
                 inc = base_inc + (1 if idx < remainder else 0)
                 if inc > 0:
-                    celery.control.pool_grow(n=inc, destination=[w['name']])
+                    celery_ctrl.control.pool_grow(n=inc, destination=[w['name']])
                     grown_workers.append(w['name'])
         return {
             'grown': True,

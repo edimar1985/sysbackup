@@ -22,7 +22,7 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
             }
         }
 
-        with patch('app.celery_app.celery', fake_celery):
+        with patch('app.admin._get_celery_control_app', return_value=fake_celery):
             res = sync_celery_worker_pool(desired_total=31, max_cap=64)
 
         self.assertTrue(res['grown'])
@@ -38,7 +38,7 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
             'worker2@host2': {'pool': {'max-concurrency': 20, 'processes': list(range(10))}},
         }
 
-        with patch('app.celery_app.celery', fake_celery):
+        with patch('app.admin._get_celery_control_app', return_value=fake_celery):
             res = sync_celery_worker_pool(desired_total=31, max_cap=64)
 
         self.assertTrue(res['grown'])
@@ -63,7 +63,7 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
             }
         }
 
-        with patch('app.celery_app.celery', fake_celery):
+        with patch('app.admin._get_celery_control_app', return_value=fake_celery):
             res = sync_celery_worker_pool(desired_total=31, max_cap=64)
 
         self.assertFalse(res['grown'])
@@ -74,7 +74,8 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
         fake_celery = MagicMock()
         fake_celery.control.inspect.return_value.stats.return_value = {}
 
-        with patch('app.celery_app.celery', fake_celery):
+        with patch('app.admin._get_celery_control_app', return_value=fake_celery), \
+             patch('app.admin._fetch_workers_from_flower', return_value=({}, {}, {})):
             status = get_celery_pool_status()
             res = sync_celery_worker_pool(desired_total=120, max_cap=64)
 
@@ -101,7 +102,7 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
             'worker2@h2': [{'name': 'queue_logical'}, {'name': 'queue_physical'}, {'name': 'queue_maintenance'}],
         }
 
-        with patch('app.celery_app.celery', fake_celery):
+        with patch('app.admin._get_celery_control_app', return_value=fake_celery):
             ov = get_celery_workers_overview()
             self.assertTrue(ov['available'])
             self.assertEqual(ov['worker_count'], 2)
@@ -131,7 +132,7 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
             'worker1@h1': [{'name': 'queue_logical'}],
         }
 
-        with patch('app.celery_app.celery', fake_celery):
+        with patch('app.admin._get_celery_control_app', return_value=fake_celery):
             res_blocked = drain_celery_worker('worker1@h1', force=False)
             self.assertFalse(res_blocked['ok'])
             self.assertTrue(res_blocked.get('requires_force'))
@@ -140,6 +141,21 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
             res_forced = drain_celery_worker('worker1@h1', force=True)
             self.assertTrue(res_forced['ok'])
             fake_celery.control.cancel_consumer.assert_called_once_with('queue_logical', destination=['worker1@h1'])
+
+    def test_workers_overview_falls_back_to_flower_when_inspect_empty(self):
+        fake_celery = MagicMock()
+        fake_celery.control.inspect.return_value.stats.return_value = {}
+        flower_fallback = (
+            {'worker1@h1': {'pool': {'max-concurrency': 20, 'processes': [1, 2, 3, 4]}}},
+            {'worker1@h1': []},
+            {'worker1@h1': [{'name': 'queue_logical'}]},
+        )
+        with patch('app.admin._get_celery_control_app', return_value=fake_celery), \
+             patch('app.admin._fetch_workers_from_flower', return_value=flower_fallback):
+            ov = get_celery_workers_overview()
+        self.assertTrue(ov['available'])
+        self.assertEqual(ov['worker_count'], 1)
+        self.assertEqual(ov['workers'][0]['name'], 'worker1@h1')
 
 
 if __name__ == '__main__':

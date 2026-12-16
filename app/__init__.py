@@ -42,14 +42,19 @@ def create_app(config_class=Config):
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_object(config_class)
 
-    # Configura Celery globalmente para usar Redis / Eager no Windows
+    # Configura Celery globalmente: usa Redis assíncrono em produção/Docker;
+    # modo eager (síncrono) SOMENTE quando explicitamente solicitado ou em Windows local sem broker.
     try:
         from celery import current_app as celery_default_app
+        celery_broker = os.environ.get('CELERY_BROKER_URL') or os.environ.get('BROKER_URL')
+        celery_backend = os.environ.get('CELERY_RESULT_BACKEND') or celery_broker or 'redis://localhost:6379/0'
+        force_eager_env = os.environ.get('CELERY_TASK_ALWAYS_EAGER', '').strip().lower() in ('1', 'true', 'yes')
+        use_eager = force_eager_env or (os.name == 'nt' and not celery_broker)
         celery_default_app.conf.update(
-            broker_url=os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/0'),
-            result_backend=os.environ.get('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0'),
-            task_always_eager=True,
-            task_eager_propagates=True
+            broker_url=celery_broker or 'redis://localhost:6379/0',
+            result_backend=celery_backend,
+            task_always_eager=use_eager,
+            task_eager_propagates=use_eager
         )
     except Exception as e_celery:
         pass

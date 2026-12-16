@@ -157,6 +157,19 @@ class TestAdminCeleryPoolSync(unittest.TestCase):
         self.assertEqual(ov['worker_count'], 1)
         self.assertEqual(ov['workers'][0]['name'], 'worker1@h1')
 
+    def test_celery_always_eager_disabled_when_redis_broker_configured(self):
+        import os
+        from celery import current_app as celery_default_app
+        from app import create_app
+
+        with patch.dict(os.environ, {
+            'CELERY_BROKER_URL': 'redis://sis_bkprest_redis:6379/0',
+            'CELERY_TASK_ALWAYS_EAGER': '',
+        }, clear=False):
+            create_app()
+            self.assertFalse(celery_default_app.conf.task_always_eager)
+            self.assertEqual(celery_default_app.conf.broker_url, 'redis://sis_bkprest_redis:6379/0')
+
 
 if __name__ == '__main__':
     unittest.main()

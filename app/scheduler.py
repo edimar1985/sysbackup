@@ -232,11 +232,22 @@ def check_and_run_schedules(app):
                     schedule_folder_name = schedule.name.replace(' ', '_')
                     job_folder_path = os.path.join(date_str, schedule_folder_name)
 
-                    app.logger.info(f"SCHEDULER: Found {len(dbs_to_backup)} DBs for schedule '{schedule.name}'.")
+                    # Captura atributos primitivos antes do loop para evitar DetachedInstanceError
+                    sched_id = schedule.id
+                    sched_name = schedule.name
+                    sched_server_id = schedule.server_id
+                    sched_parallelism = schedule.parallelism
+                    sched_cloud_storage_id = schedule.cloud_storage_id
+                    sched_encryption = schedule.encryption_enabled
+
+                    app.logger.info(f"SCHEDULER: Found {len(dbs_to_backup)} DBs for schedule '{sched_name}'.")
                     for db_name in dbs_to_backup:
-                        # run_backup_task cria automaticamente a subpasta do banco (ex: server_db_timestamp) dentro do path
-                        services.run_backup_task(app, schedule.server_id, db_name, backup_destination_path=job_folder_path, parallelism=schedule.parallelism, schedule_id=schedule.id, cloud_storage_id=schedule.cloud_storage_id, encryption_enabled=schedule.encryption_enabled, mode=run_mode, backup_type=run_backup_type)
-                        app.logger.info(f"SCHEDULER: - Triggered backup for '{db_name}'.")
+                        try:
+                            # run_backup_task cria automaticamente a subpasta do banco (ex: server_db_timestamp) dentro do path
+                            services.run_backup_task(app, sched_server_id, db_name, backup_destination_path=job_folder_path, parallelism=sched_parallelism, schedule_id=sched_id, cloud_storage_id=sched_cloud_storage_id, encryption_enabled=sched_encryption, mode=run_mode, backup_type=run_backup_type)
+                            app.logger.info(f"SCHEDULER: - Triggered backup for '{db_name}'.")
+                        except Exception as db_err:
+                            app.logger.error(f"SCHEDULER: Erro ao disparar banco '{db_name}' na agenda '{sched_name}' (ID: {sched_id}): {db_err}")
 
                 except Exception as e:
                     app.logger.error(f"SCHEDULER: ERROR running job '{schedule.name}': {e}")

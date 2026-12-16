@@ -372,24 +372,48 @@ def run_schedule(schedule_id):
         schedule_folder_name = schedule.name.replace(' ', '_')
         job_folder_path = os.path.join(date_str, schedule_folder_name)
 
+        # Captura valores primitivos antes do loop para evitar DetachedInstanceError entre commits
+        sched_id = schedule.id
+        sched_server_id = schedule.server_id
+        sched_parallelism = schedule.parallelism
+        sched_cloud_storage_id = schedule.cloud_storage_id
+        sched_encryption = schedule.encryption_enabled
+        sched_mode = schedule.mode
+        sched_compression = schedule.compression
+        sched_dedup = schedule.deduplication_enabled
+        sched_backup_type = schedule.backup_type
+
         from .services import run_backup_task
+        dispatched_count = 0
+        dispatch_errors = []
         for db_name in dbs_to_backup:
-            run_backup_task(
-                app=current_app._get_current_object(),
-                server_id=schedule.server_id,
-                db_name=db_name,
-                backup_destination_path=job_folder_path,
-                parallelism=schedule.parallelism,
-                schedule_id=schedule.id,
-                cloud_storage_id=schedule.cloud_storage_id,
-                encryption_enabled=schedule.encryption_enabled,
-                mode=schedule.mode,
-                compression=schedule.compression,
-                deduplication_enabled=schedule.deduplication_enabled,
-                backup_type=schedule.backup_type
-            )
-            
-        return jsonify({'status': 'success', 'message': f'Execução de {len(dbs_to_backup)} banco(s) iniciada em segundo plano.'})
+            try:
+                run_backup_task(
+                    app=current_app._get_current_object(),
+                    server_id=sched_server_id,
+                    db_name=db_name,
+                    backup_destination_path=job_folder_path,
+                    parallelism=sched_parallelism,
+                    schedule_id=sched_id,
+                    cloud_storage_id=sched_cloud_storage_id,
+                    encryption_enabled=sched_encryption,
+                    mode=sched_mode,
+                    compression=sched_compression,
+                    deduplication_enabled=sched_dedup,
+                    backup_type=sched_backup_type
+                )
+                dispatched_count += 1
+            except Exception as db_err:
+                current_app.logger.error(f"Erro ao enfileirar banco '{db_name}' na agenda #{sched_id}: {db_err}")
+                dispatch_errors.append(f"{db_name}: {db_err}")
+
+        if dispatched_count == 0 and dispatch_errors:
+            return jsonify({'status': 'error', 'message': f'Falha ao iniciar bancos: {"; ".join(dispatch_errors[:3])}'}), 500
+
+        msg = f'Execução de {dispatched_count}/{len(dbs_to_backup)} banco(s) iniciada em segundo plano.'
+        if dispatch_errors:
+            msg += f' ({len(dispatch_errors)} erro(s) ao enfileirar).'
+        return jsonify({'status': 'success', 'message': msg})
     except Exception as e:
         return jsonify({'status': 'error', 'message': f'Erro ao iniciar: {str(e)}'}), 500
 
